@@ -15,6 +15,7 @@ from scraper.db.models import (
 )
 from scraper.scrapers.base import TwoWayScraper
 from scraper.scrapers.marue_ferry.common import (
+    KAGOSHIMA_URL,
     SearchRow,
     ShipInfo,
     RecordedVoyage,
@@ -28,6 +29,17 @@ from scraper.utils.port_notice import (
 
 class MarueState(TwoWayScraper):
     ROUTE_ORIGINS = AMAMI_ROUTE_ORIGINS
+
+    # 会社ごとに違う値（同じ A"LINE のサイトのグループ会社は、これを上書きして継ぐ。
+    # Constitution 2.2.0・specs/20-amami-kaiun-route research R3）
+    # 船ブロック（タグ・抜粋）がある運航状況ページ
+    STATUS_URL: str = KAGOSHIMA_URL
+    # 便検索の会社名にこの語があれば自社の便（ほかは他社の便）
+    OWN_COMPANY_WORD: str = "マルエー"
+    # その日に自社の便が無いとき、他社運航の目印（operated_by_company_id）を付ける会社の scraper_class
+    OPERATED_BY_SCRAPER: str | None = "MarixLine"
+    # 船の詳細ページの臨時便（12-marue-extra-voyages）を読むか
+    EXTRA_VOYAGES: bool = True
 
     # fetch()・parse_departures() などで代入する（代入するまで属性は無い）
     _search_count: int
@@ -65,7 +77,12 @@ class MarueState(TwoWayScraper):
         )
         return {r.port_id: r.external_code for r in rows}
 
-    def _marix_company_id(self) -> int | None:
+    def _operated_by_company_id(self) -> int | None:
+        """他社運航の目印に使う会社の id（OPERATED_BY_SCRAPER が None・会社が無ければ None）。"""
+        if self.OPERATED_BY_SCRAPER is None:
+            return None
         return self.session.execute(
-            select(FerryCompany.id).where(FerryCompany.scraper_class == "MarixLine")
+            select(FerryCompany.id).where(
+                FerryCompany.scraper_class == self.OPERATED_BY_SCRAPER
+            )
         ).scalar()

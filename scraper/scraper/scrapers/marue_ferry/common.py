@@ -85,6 +85,10 @@ class VoyageStatus:
     schedule_changed: bool
     # 途中の港から書いた行（「■10月22日(木)名瀬発下り便…」）か。この行だけ出港日〜到着日の範囲で照合する（R7）
     from_midway: bool = False
+    # 状態が条件付で、状態の文に港の名前があるときのその港（「平土野港(徳之島)条件付き運航」）。
+    # 奄美海運の書き方でだけ入る（マルエーの行は空のまま）。空でなければその港だけ delayed・ほかは operating
+    # （specs/20-amami-kaiun-route FR-014・research R6）
+    conditional_ports: frozenset[int] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -108,6 +112,8 @@ class ShipInfo:
     # use_recorded のうち、タグのほうが行より重い（行の無い便の変更かもしれない）。
     # まだ出港していない港は記録でなくタグ＋港別情報で決める
     tag_over_recorded: bool = False
+    # 今の便に合わせた抜粋の行の conditional_ports（FR-014）。空でなければその港だけ delayed・ほかは operating
+    line_ports: frozenset[int] = frozenset()
 
 
 @dataclass(frozen=True)

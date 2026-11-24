@@ -1,6 +1,6 @@
 """
 処理の流れ（specs/4-departure-port-status research R3・R8・R9・R10）:
-  1. 船ステータス: GET https://www.aline-ferry.com/kagoshima/
+  1. 船ステータス: GET STATUS_URL（マルエーは https://www.aline-ferry.com/kagoshima/、奄美海運は /amami/）
      a > div.route-head > div.ferry-name / div.tag-list span / div.situation-excerpt、a[href] が船別詳細ページ
      便検索より先に読む（抜粋の便の行から、2日先以降で検索する日付を決めるため）
   2. 便検索: POST https://www.aline-ferry.com/search/result.php
@@ -40,7 +40,6 @@ from scraper.db.models import (
 )
 from scraper.scrapers.marue_ferry.common import (
     SEARCH_URL,
-    KAGOSHIMA_URL,
     SEARCH_ROWS,
     SearchRow,
     ShipInfo,
@@ -68,7 +67,7 @@ class FetchMixin(MarueState):
         now = datetime.now()
 
         # 船ステータス（鹿児島航路ページ）。便の行から 2日先以降の検索キーを決めるので、便検索より先に読む
-        resp = self.http.get(KAGOSHIMA_URL, timeout=30)
+        resp = self.http.get(self.STATUS_URL, timeout=30)
         resp.raise_for_status()
         resp.encoding = resp.apparent_encoding
         self._ships = self._parse_ships(resp.text)
@@ -117,8 +116,11 @@ class FetchMixin(MarueState):
                 self._ship_details[ship.name] = None
 
         # 船別詳細ページの臨時便（取れなかった船は None＝行も作らず、消しもしない）
+        # （EXTRA_VOYAGES が False の会社は読まない。None なので行を作らず、消しもしない）
         self._extra_voyages: dict[str, ExtraParse | None] = {
-            name: self._parse_extra_voyages(detail, name)
+            name: (
+                self._parse_extra_voyages(detail, name) if self.EXTRA_VOYAGES else None
+            )
             for name, detail in self._ship_details.items()
         }
 
@@ -309,7 +311,7 @@ class FetchMixin(MarueState):
                 self._log.warning("search_row_unknown", cells=len(tds), date=str(d))
                 return None
             ship_name, dep_text, arr_text, company_name = tds[1], tds[2], tds[3], tds[5]
-            is_other = "マルエー" not in company_name
+            is_other = self.OWN_COMPANY_WORD not in company_name
             departure_at = parse_search_datetime(dep_text)
             arrival_at = parse_search_datetime(arr_text)
             if not is_other and (departure_at is None or arrival_at is None):

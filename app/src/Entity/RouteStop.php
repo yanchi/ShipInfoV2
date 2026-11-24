@@ -34,6 +34,10 @@ class RouteStop
     #[ORM\Column(type: 'smallint', options: ['default' => 0])]
     private int $dayOffset = 0;
 
+    /** 港の中の乗り場（例: 「鹿児島本港北埠頭」）。NULL なら出さない（specs/20-amami-kaiun-route research R8） */
+    #[ORM\Column(length: 64, nullable: true)]
+    private ?string $boardingPlace = null;
+
     public function getId(): ?int
     {
         return $this->id;
@@ -83,6 +87,19 @@ class RouteStop
     public function setDayOffset(int $dayOffset): static
     {
         $this->dayOffset = $dayOffset;
+
+        return $this;
+    }
+
+    public function getBoardingPlace(): ?string
+    {
+        return $this->boardingPlace;
+    }
+
+    public function setBoardingPlace(?string $boardingPlace): static
+    {
+        $boardingPlace       = $boardingPlace === null ? null : trim($boardingPlace);
+        $this->boardingPlace = $boardingPlace === '' ? null : $boardingPlace;
 
         return $this;
     }

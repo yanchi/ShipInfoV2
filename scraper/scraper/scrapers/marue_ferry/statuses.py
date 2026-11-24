@@ -24,7 +24,6 @@ from scraper.db.models import (
 )
 from scraper.scrapers.marue_ferry.common import (
     SEARCH_URL,
-    KAGOSHIMA_URL,
     SEVERITY,
     ShipInfo,
 )
@@ -81,7 +80,7 @@ class StatusesMixin(MarueState):
         if rows is None:
             # 検索に失敗 → 今までの安全側の挙動（船ステータスのうち一番重いもの）
             self._log.warning("origin_search_unavailable", route_id=route.id)
-            return (*self._worst_ship_status(ships), KAGOSHIMA_URL)
+            return (*self._worst_ship_status(ships), self.STATUS_URL)
 
         marue_rows = [r for r in rows if not r.is_other_company]
         if not marue_rows:
@@ -93,7 +92,7 @@ class StatusesMixin(MarueState):
             self._log.warning(
                 "ship_not_found", ship=marue_rows[0].ship_name, route_id=route.id
             )
-            return OperationStatusEnum.unknown, None, KAGOSHIMA_URL
+            return OperationStatusEnum.unknown, None, self.STATUS_URL
         original = ship
         ship = self._for_voyage(ship, route.id, valid_date, marue_rows[0].arrival_at)
         if ship.tag_over_recorded:
@@ -102,8 +101,12 @@ class StatusesMixin(MarueState):
             recorded = self._recorded_voyage(
                 ship.name, route.id, marue_rows[0].arrival_at
             )
-            return ship.status, recorded.worst_detail, KAGOSHIMA_URL
-        return ship.status, self._ship_detail_text(ship), KAGOSHIMA_URL
+            return ship.status, recorded.worst_detail, self.STATUS_URL
+        # 港の名前つきの条件付の行（FR-014）は、始発港の行と同じ状態にする（ほかの港の話なら通常運航）
+        line_status = self._line_port_status(ship, ship.line_ports, stops[0].port_id)
+        if line_status is not None:
+            return (*line_status, self.STATUS_URL)
+        return ship.status, self._ship_detail_text(ship), self.STATUS_URL
 
     def _worst_ship_status(
         self, ships: dict[str, ShipInfo]
@@ -126,7 +129,7 @@ class StatusesMixin(MarueState):
         if not searches:
             return []
         ships = getattr(self, "_ships", {})
-        marix_id = self._marix_company_id()
+        marix_id = self._operated_by_company_id()
         now = datetime.now()
         self._parse_now = (
             now  # 臨時便の削除（_upsert_departures）も同じ「今」で判断する
@@ -221,7 +224,7 @@ class StatusesMixin(MarueState):
                     )
                 else:
                     status, detail = self._future_voyage_status(
-                        row.ship_name, ships, route_id, row
+                        row.ship_name, ships, route_id, port_id, row
                     )
                 records.append(
                     {

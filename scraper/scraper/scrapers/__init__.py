@@ -1,6 +1,7 @@
 from sqlalchemy import select
 
 from scraper.db.models import FerryCompany
+from scraper.scrapers.amami_kaiun import AmamiKaiun
 from scraper.scrapers.base import BaseScraper
 from scraper.scrapers.marix_line import MarixLine
 from scraper.scrapers.marue_ferry import MarueFerry
@@ -9,6 +10,7 @@ from scraper.scrapers.marue_ferry import MarueFerry
 SCRAPER_REGISTRY: dict[str, type[BaseScraper]] = {
     "MarueFerry": MarueFerry,
     "MarixLine": MarixLine,
+    "AmamiKaiun": AmamiKaiun,
 }
 
 
