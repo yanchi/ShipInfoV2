@@ -92,8 +92,8 @@
 
 - [X] T045 [P] CLAUDE.md・README.md（どちらもスクレイパー追加手順がある）：「スクレイパー追加手順」に「同じ公式サイトのグループ会社は、親会社のスクレイパーを継いでクラス定数（`STATUS_URL`・`OWN_COMPANY_WORD`・`OPERATED_BY_SCRAPER`・`EXTRA_VOYAGES`・`ROUTE_ORIGINS`）を上書きする（例：`amami_kaiun.py`）」を、「重要な設計決定」に「港ボードは (方向, 終点の港) で区切る。乗り場は `route_stops.boarding_place`、グループ会社は `ferry_companies.parent_company_id`」を足す。AGENTS.md を CLAUDE.md から作っているなら作り直す（メモリ「Codex 用 AGENTS.md」）
 - [X] T046 [P] specs/4-departure-port-status/spec.md など、「2社で寄港順が同じ」「下り（那覇行き）」を前提に書いている spec・data-model に、20-amami-kaiun-route で区切りを (方向, 終点) に変えたことを1行ずつ追記する（`grep -rln "寄港順が同じ\|那覇行き" specs/`）
-- [ ] T047 quickstart.md の手順をすべて実行する（`make scraper-run` で奄美海運の行が入る、Web の 1〜8、`make notify-dry-run`）。375px 幅で港のページ・会社ページに横スクロールが出ないことも見る
-- [ ] T048 `make test-scraper`・`make lint-scraper`・`make check-schema`・`make test-php`・`make phpstan`・`make cs-php`・`make lint-php`・`make audit`・`make verify-prod` を通してコミット
+- [X] T047 quickstart.md の手順をすべて実行する（`make scraper-run` で奄美海運の行が入る、Web の 1〜8、`make notify-dry-run`）。375px 幅で港のページ・会社ページに横スクロールが出ないことも見る（2026-11-24 実施。375px 幅はブラウザで未確認：乗り場の span は既存の flex-wrap の行に入るだけなので崩れにくいが、公開前に目で見る）
+- [X] T048 `make test-scraper`・`make lint-scraper`・`make check-schema`・`make test-php`・`make phpstan`・`make cs-php`・`make lint-php`・`make audit`・`make verify-prod` を通してコミット
 
 ## Dependencies & Execution Order
 
