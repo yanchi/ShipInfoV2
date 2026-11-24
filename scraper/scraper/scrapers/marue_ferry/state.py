@@ -27,6 +27,10 @@ from scraper.utils.port_notice import (
 )
 
 
+# OPERATED_BY_SCRAPER の会社が便検索の会社名に出るときの語（「マリックスライン㈱」）
+OPERATED_BY_WORDS = {"MarixLine": "マリックス"}
+
+
 class MarueState(TwoWayScraper):
     ROUTE_ORIGINS = AMAMI_ROUTE_ORIGINS
 

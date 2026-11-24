@@ -553,6 +553,36 @@ def test_departure_other_company_is_no_service_with_operator(
     assert row["operated_by_company_id"] == marix_line_company.id
 
 
+AMAMI_ROW = ("フェリーあまみ", "2026年10月1日 17:30", "2026年10月2日 07:00", "奄美海運")
+
+
+@resp_mock.activate
+def test_operator_mark_does_not_depend_on_row_order(
+    db_session, marue_with_ports, marix_line_company
+):
+    """奄美海運の行がマリックスの行より先に来ても、他社運航の目印はマリックス（20-amami-kaiun-route R4）。"""
+    company, ports = marue_with_ports
+    mock_search(
+        {
+            (KAGOSHIMA, NAHA, D1001): search_html([AMAMI_ROW, OTHER]),
+            (NAZE, NAHA, D1001): search_html([AMAMI_ROW]),
+        }
+    )
+    mock_kagoshima()
+
+    _, _, departures = run_scraper(db_session, company.id)
+
+    down, _ = routes_of(db_session, company)
+    row = find(departures, down, ports["鹿児島"], date(2026, 10, 1))
+    assert row["status"] == OperationStatusEnum.no_service
+    assert row["operated_by_company_id"] == marix_line_company.id
+    # 奄美海運の行だけ（マリックスの行が無い）なら目印は付けない。奄美海運の船の行も作らない
+    row = find(departures, down, ports["名瀬"], date(2026, 10, 1))
+    assert row["status"] == OperationStatusEnum.no_service
+    assert row["operated_by_company_id"] is None
+    assert all(r["ship_name"] != "フェリーあまみ" for r in departures)
+
+
 @resp_mock.activate
 def test_departure_empty_is_no_service(db_session, marue_with_ports):
     company, ports = marue_with_ports

@@ -8,7 +8,7 @@
 港別（parse_departures）:
     検索結果ごとに行を作る
     - 0件 → no_service
-    - 他社運航 → no_service + operated_by_company_id（マリックスライン）
+    - 他社運航 → no_service + operated_by_company_id（OPERATED_BY_SCRAPER の会社＝マリックスライン。その行があるときだけ）
     - マルエーの船 → 便を (船名, 航路, 下船日時) で特定し、船ごとに「まだ着いていない一番早い便」（今の便）の行に
       船ステータス（＋港別情報）を入れる。それより後の便は、抜粋にその便の行があればその状態を全港に入れ
       （港別情報は使わない）、無ければ status=None（運航予定）
@@ -27,7 +27,7 @@ from scraper.scrapers.marue_ferry.common import (
     SEVERITY,
     ShipInfo,
 )
-from scraper.scrapers.marue_ferry.state import MarueState
+from scraper.scrapers.marue_ferry.state import OPERATED_BY_WORDS, MarueState
 from scraper.utils.port_notice import (
     PortNotice,
 )
@@ -129,7 +129,7 @@ class StatusesMixin(MarueState):
         if not searches:
             return []
         ships = getattr(self, "_ships", {})
-        marix_id = self._operated_by_company_id()
+        operator_id = self._operated_by_company_id()
         now = datetime.now()
         self._parse_now = (
             now  # 臨時便の削除（_upsert_departures）も同じ「今」で判断する
@@ -175,7 +175,21 @@ class StatusesMixin(MarueState):
                 if skipped is not None:
                     records.append(self._skipped_record(base, *skipped))
                     continue
-                other = next((r for r in rows if r.is_other_company), None)
+                # 他社運航の目印は、OPERATED_BY_SCRAPER の会社（マリックス）の行があるときだけ。
+                # 検索結果の並び順によらない（奄美海運の行が先に来ることがある。20-amami-kaiun-route R4）
+                word = OPERATED_BY_WORDS.get(self.OPERATED_BY_SCRAPER or "")
+                operator_row = (
+                    next(
+                        (
+                            r
+                            for r in rows
+                            if r.is_other_company and word in r.company_name
+                        ),
+                        None,
+                    )
+                    if word
+                    else None
+                )
                 records.append(
                     {
                         **base,
@@ -185,9 +199,7 @@ class StatusesMixin(MarueState):
                         "scheduled_departure_at": None,
                         "scheduled_arrival_at": None,
                         "operated_by_company_id": (
-                            marix_id
-                            if other is not None and "マリックス" in other.company_name
-                            else None
+                            operator_id if operator_row is not None else None
                         ),
                     }
                 )
