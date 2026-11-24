@@ -76,6 +76,7 @@ UNIQUE (`route_id`, `port_id`), UNIQUE (`route_id`, `stop_order`)
 **ルール**:
 - 出発港の行になるのは終点以外の寄港地（FR-001・FR-002）。
 - 港別ページの並び順は `stop_order`。2社で寄港順が同じ前提（spec の Assumptions）。違った場合は、その日付で最初に見つかった航路の順を使う。
+  - → [20-amami-kaiun-route](../20-amami-kaiun-route/research.md) R7 で、港ボードは (方向, 終点の港) で区切り、同じ区切りの航路の出発港は寄港順を崩さずにつなぐように変えた（奄美海運の下りは終点が平土野のため）
 
 **初期データ**（routes 1〜4 すべて同じ港の並び。方向で順番が逆になる）:
 

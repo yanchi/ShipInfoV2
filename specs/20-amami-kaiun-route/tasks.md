@@ -65,9 +65,9 @@
 **Goal**: 会社の便が混ざらない（FR-008）。鹿児島の奄美海運の便に乗り場が出る（FR-003）
 **Independent Test**: 鹿児島→名瀬の検索で奄美海運の行が先に来ても、マルエーの no_service の行の目印はマリックス。`/ports/kagoshima` の奄美海運の便にだけ「乗り場：鹿児島本港北埠頭」
 
-- [ ] T033 [US2] scraper/scraper/scrapers/marue_ferry/statuses.py：no_service の行の他社運航の目印を、`next((r for r in rows if r.is_other_company), None)` ＋「マリックス」の判定から、他社の行のうち `OPERATED_BY_SCRAPER` の会社の行を探す形にする。会社名の語は `OPERATED_BY_SCRAPER` から引く小さな表（`{"MarixLine": "マリックス"}`）を state.py に置く。`OPERATED_BY_SCRAPER` が None なら常に None（research R4）
-- [ ] T034 [US2] scraper/tests/test_marue_ferry.py：`search_mixed_20261126.html`（奄美海運の行が先・マリックスの行が後）を読ませると、マルエーの no_service の行の `operated_by_company_id` がマリックス。奄美海運の行だけ（マリックスの行が無い）なら NULL
-- [ ] T035 [US2] `make test-scraper` を通してコミット（US2 スクレイパー）
+- [X] T033 [US2] scraper/scraper/scrapers/marue_ferry/statuses.py：no_service の行の他社運航の目印を、`next((r for r in rows if r.is_other_company), None)` ＋「マリックス」の判定から、他社の行のうち `OPERATED_BY_SCRAPER` の会社の行を探す形にする。会社名の語は `OPERATED_BY_SCRAPER` から引く小さな表（`{"MarixLine": "マリックス"}`）を state.py に置く。`OPERATED_BY_SCRAPER` が None なら常に None（research R4）
+- [X] T034 [US2] scraper/tests/test_marue_ferry.py：`search_mixed_20261126.html`（奄美海運の行が先・マリックスの行が後）を読ませると、マルエーの no_service の行の `operated_by_company_id` がマリックス。奄美海運の行だけ（マリックスの行が無い）なら NULL
+- [X] T035 [US2] `make test-scraper` を通してコミット（US2 スクレイパー）
 - [X] T036 [US2] app/src/View/PortBoardEntry.php：`?string $boardingPlace = null` を足す。app/src/Service/PortBoardBuilder.php は、区切りの航路の寄港地（route id × 港 id → boarding_place）の表を作って、便のエントリに入れる（`findBoardStops()` は寄港地を全部読んでいるので、そこで区切りごとに `boardingPlaces: array<int, array<int, string>>`（route id → 港 id → 乗り場。値がある寄港地だけ）を足して返す。クエリは増やさない。T024 の `@param` の型にも足す）
 - [X] T037 [US2] app/templates/status/_port_entry.html.twig：2段目（船名／会社名・着時刻）の船名の後ろに、`entry.boardingPlace` があれば `<span>乗り場：{{ entry.boardingPlace }}</span>` を出す（contracts/board-display.md）
 - [X] T038 [US2] app/tests/Service/PortBoardBuilderTest.php・app/tests/Controller/StatusControllerTest.php：奄美海運の鹿児島発の便に `boardingPlace`「鹿児島本港北埠頭」、マルエーの鹿児島発の便は NULL。`/ports/kagoshima` に「乗り場：鹿児島本港北埠頭」が1回だけ（奄美海運の便の数だけ）出て、マルエーの便のブロックには出ない
@@ -90,8 +90,8 @@
 
 ## Phase 6: Polish & Cross-Cutting
 
-- [ ] T045 [P] CLAUDE.md・README.md（どちらもスクレイパー追加手順がある）：「スクレイパー追加手順」に「同じ公式サイトのグループ会社は、親会社のスクレイパーを継いでクラス定数（`STATUS_URL`・`OWN_COMPANY_WORD`・`OPERATED_BY_SCRAPER`・`EXTRA_VOYAGES`・`ROUTE_ORIGINS`）を上書きする（例：`amami_kaiun.py`）」を、「重要な設計決定」に「港ボードは (方向, 終点の港) で区切る。乗り場は `route_stops.boarding_place`、グループ会社は `ferry_companies.parent_company_id`」を足す。AGENTS.md を CLAUDE.md から作っているなら作り直す（メモリ「Codex 用 AGENTS.md」）
-- [ ] T046 [P] specs/4-departure-port-status/spec.md など、「2社で寄港順が同じ」「下り（那覇行き）」を前提に書いている spec・data-model に、20-amami-kaiun-route で区切りを (方向, 終点) に変えたことを1行ずつ追記する（`grep -rln "寄港順が同じ\|那覇行き" specs/`）
+- [X] T045 [P] CLAUDE.md・README.md（どちらもスクレイパー追加手順がある）：「スクレイパー追加手順」に「同じ公式サイトのグループ会社は、親会社のスクレイパーを継いでクラス定数（`STATUS_URL`・`OWN_COMPANY_WORD`・`OPERATED_BY_SCRAPER`・`EXTRA_VOYAGES`・`ROUTE_ORIGINS`）を上書きする（例：`amami_kaiun.py`）」を、「重要な設計決定」に「港ボードは (方向, 終点の港) で区切る。乗り場は `route_stops.boarding_place`、グループ会社は `ferry_companies.parent_company_id`」を足す。AGENTS.md を CLAUDE.md から作っているなら作り直す（メモリ「Codex 用 AGENTS.md」）
+- [X] T046 [P] specs/4-departure-port-status/spec.md など、「2社で寄港順が同じ」「下り（那覇行き）」を前提に書いている spec・data-model に、20-amami-kaiun-route で区切りを (方向, 終点) に変えたことを1行ずつ追記する（`grep -rln "寄港順が同じ\|那覇行き" specs/`）
 - [ ] T047 quickstart.md の手順をすべて実行する（`make scraper-run` で奄美海運の行が入る、Web の 1〜8、`make notify-dry-run`）。375px 幅で港のページ・会社ページに横スクロールが出ないことも見る
 - [ ] T048 `make test-scraper`・`make lint-scraper`・`make check-schema`・`make test-php`・`make phpstan`・`make cs-php`・`make lint-php`・`make audit`・`make verify-prod` を通してコミット
 

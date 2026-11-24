@@ -10,8 +10,8 @@ Sync Impact Report
   - ✅ .specify/templates/spec-template.md（変更なし）
   - ✅ .specify/templates/tasks-template.md（変更なし）
 - Dependent artifacts:
-  - ⚠ CLAUDE.md（スクレイパー追加手順。specs/20-amami-kaiun-route の T045 で直す）
-  - ⚠ README.md（スクレイパー追加手順。同じ T045 で直す）
+  - ✅ CLAUDE.md（スクレイパー追加手順・重要な設計決定）
+  - ✅ README.md（スクレイパーの追加）
   - ⚠ AGENTS.md（CLAUDE.md から作り直す。リポジトリには入っていない）
   - ✅ specs/20-amami-kaiun-route/plan.md（Constitution Check・Complexity Tracking）
 - Follow-up TODOs: なし
