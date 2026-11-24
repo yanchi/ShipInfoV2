@@ -47,9 +47,11 @@ class PortBoardBuilderTest extends TestCase
 
         foreach ([[$this->marue, 'marue'], [$this->marix, 'marix']] as [$company, $key]) {
             foreach (RouteDirectionEnum::cases() as $direction) {
-                $this->routes[$key . '_' . $direction->value] = (new Route())
+                $route = (new Route())
                     ->setFerryCompany($company)
                     ->setDirection($direction);
+                $this->setId($route, \count($this->routes) + 1);
+                $this->routes[$key . '_' . $direction->value] = $route;
             }
         }
     }
@@ -268,11 +270,15 @@ class PortBoardBuilderTest extends TestCase
                 'direction'      => RouteDirectionEnum::Down,
                 'departurePorts' => [$p['鹿児島'], $p['名瀬'], $p['亀徳'], $p['和泊'], $p['与論'], $p['本部']],
                 'arrivalPort'    => $p['那覇'],
+                'routeIds'       => $this->routeIds(RouteDirectionEnum::Down),
+                'boardingPlaces' => [],
             ],
             [
                 'direction'      => RouteDirectionEnum::Up,
                 'departurePorts' => [$p['那覇'], $p['本部'], $p['与論'], $p['和泊'], $p['亀徳'], $p['名瀬']],
                 'arrivalPort'    => $p['鹿児島'],
+                'routeIds'       => $this->routeIds(RouteDirectionEnum::Up),
+                'boardingPlaces' => [],
             ],
         ];
 
@@ -322,6 +328,15 @@ class PortBoardBuilderTest extends TestCase
     private function portNames(array $rows): array
     {
         return array_map(static fn (PortBoardRow $r) => $r->port->getName(), $rows);
+    }
+
+    /** @return list<int> */
+    private function routeIds(RouteDirectionEnum $direction): array
+    {
+        return array_values(array_map(
+            static fn (Route $r) => (int) $r->getId(),
+            array_filter($this->routes, static fn (Route $r) => $r->getDirection() === $direction),
+        ));
     }
 
     private function setId(object $entity, int $id): void

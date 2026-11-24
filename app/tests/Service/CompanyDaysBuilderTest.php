@@ -121,8 +121,8 @@ class CompanyDaysBuilderTest extends TestCase
     {
         $p     = $this->ports;
         $stops = [
-            ['direction' => RouteDirectionEnum::Down, 'departurePorts' => [$p['鹿児島'], $p['名瀬']], 'arrivalPort' => $p['那覇']],
-            ['direction' => RouteDirectionEnum::Up, 'departurePorts' => [$p['那覇'], $p['名瀬']], 'arrivalPort' => $p['鹿児島']],
+            ['direction' => RouteDirectionEnum::Down, 'departurePorts' => [$p['鹿児島'], $p['名瀬']], 'arrivalPort' => $p['那覇'], 'routeIds' => $this->routeIds(RouteDirectionEnum::Down), 'boardingPlaces' => []],
+            ['direction' => RouteDirectionEnum::Up, 'departurePorts' => [$p['那覇'], $p['名瀬']], 'arrivalPort' => $p['鹿児島'], 'routeIds' => $this->routeIds(RouteDirectionEnum::Up), 'boardingPlaces' => []],
         ];
         $board = (new PortBoardBuilder())->build($stops, $statuses, $this->today, 4);
 
@@ -144,6 +144,15 @@ class CompanyDaysBuilderTest extends TestCase
     private function operationStatus(string $routeKey, OperationStatusEnum $status): OperationStatus
     {
         return (new OperationStatus())->setRoute($this->routes[$routeKey])->setStatus($status);
+    }
+
+    /** @return list<int> */
+    private function routeIds(RouteDirectionEnum $direction): array
+    {
+        return array_values(array_map(
+            static fn (Route $r) => (int) $r->getId(),
+            array_filter($this->routes, static fn (Route $r) => $r->getDirection() === $direction),
+        ));
     }
 
     private function setId(object $entity, int $id): void

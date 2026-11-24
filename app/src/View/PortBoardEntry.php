@@ -9,6 +9,7 @@ use App\Enum\OperationStatusEnum;
  * 出発港の行に出す1便ぶん（または「便なし」「情報なし」）。
  *
  * $skipsPortsAfter は、臨時便の行で、この港を出たあと運航の最後の港までに抜港があるか（スクレイパーが書く。16-extra-skip-flag）。
+ * $boardingPlace は、その便の航路 × 出発港の乗り場（route_stops.boarding_place。20-amami-kaiun-route）。
  */
 final readonly class PortBoardEntry
 {
@@ -23,6 +24,7 @@ final readonly class PortBoardEntry
         public ?\DateTimeInterface $checkedAt = null,
         public ?int $companyId = null,
         public bool $skipsPortsAfter = false,
+        public ?string $boardingPlace = null,
     ) {
     }
 

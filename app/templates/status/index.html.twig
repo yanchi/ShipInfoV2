@@ -21,7 +21,7 @@
             {% for direction in savedToday.directions %}
                 {%- set commonCheckedAt = direction.commonCheckedAt -%}
                 <h3 class="h6 text-muted mt-2 mb-2 d-flex flex-wrap column-gap-2">
-                    <span>{{ direction.direction.label }}</span>
+                    <span>{{ direction.label }}</span>
                     {% if commonCheckedAt %}
                         <span class="checked-at small fw-normal ms-auto">{{ commonCheckedAt|date('n/j H:i') }}時点</span>
                     {% endif %}

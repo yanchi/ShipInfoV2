@@ -40,7 +40,12 @@ class IrregularServiceCollectorTest extends TestCase
 
     private function route(int $id, FerryCompany $company, ?RouteDirectionEnum $direction, string $name = '航路'): Route
     {
-        $route = (new Route())->setFerryCompany($company)->setName($name)->setDirection($direction);
+        $route = (new Route())->setFerryCompany($company)->setName($name)->setDirection($direction)
+            ->setDestinationPort(match ($direction) {
+                RouteDirectionEnum::Down => '那覇',
+                RouteDirectionEnum::Up   => '鹿児島',
+                null                     => null,
+            });
         $this->setId($route, $id);
 
         return $route;

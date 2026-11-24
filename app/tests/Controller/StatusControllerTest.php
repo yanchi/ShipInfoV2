@@ -241,7 +241,7 @@ class StatusControllerTest extends WebTestCase
     public function testPortsShowsSkippedBadgeAndWarning(): void
     {
         $this->createPortBoardData(OperationStatusEnum::Skipped);
-        $anchor = sprintf('r-%s-down-%d', (new \DateTimeImmutable('tomorrow'))->format('Y-m-d'), $this->portId('名瀬'));
+        $anchor = sprintf('r-%s-down-%d-%d', (new \DateTimeImmutable('tomorrow'))->format('Y-m-d'), $this->portId('那覇'), $this->portId('名瀬'));
 
         $crawler = $this->client->request('GET', '/ports');
 
@@ -258,7 +258,7 @@ class StatusControllerTest extends WebTestCase
     public function testPortsShowsExtraBadgeAndWarning(): void
     {
         $this->createPortBoardData(OperationStatusEnum::Extra);
-        $anchor = sprintf('r-%s-down-%d', (new \DateTimeImmutable('tomorrow'))->format('Y-m-d'), $this->portId('名瀬'));
+        $anchor = sprintf('r-%s-down-%d-%d', (new \DateTimeImmutable('tomorrow'))->format('Y-m-d'), $this->portId('那覇'), $this->portId('名瀬'));
 
         $crawler = $this->client->request('GET', '/ports');
 
@@ -1328,7 +1328,7 @@ class StatusControllerTest extends WebTestCase
     public function testPortsAlertSummaryLinksToRow(): void
     {
         $this->createPortBoardData(OperationStatusEnum::Cancelled);
-        $anchor = sprintf('r-%s-down-%d', (new \DateTimeImmutable('tomorrow'))->format('Y-m-d'), $this->portId('名瀬'));
+        $anchor = sprintf('r-%s-down-%d-%d', (new \DateTimeImmutable('tomorrow'))->format('Y-m-d'), $this->portId('那覇'), $this->portId('名瀬'));
 
         $crawler = $this->client->request('GET', '/ports');
 
@@ -1454,7 +1454,7 @@ class StatusControllerTest extends WebTestCase
     {
         $this->createPortBoardData(OperationStatusEnum::Cancelled);
         $this->client->getCookieJar()->set(new BrowserCookie('port_filter', 'port=' . $this->portId('鹿児島')));
-        $anchor = sprintf('r-%s-down-%d', (new \DateTimeImmutable('tomorrow'))->format('Y-m-d'), $this->portId('名瀬'));
+        $anchor = sprintf('r-%s-down-%d-%d', (new \DateTimeImmutable('tomorrow'))->format('Y-m-d'), $this->portId('那覇'), $this->portId('名瀬'));
 
         $crawler = $this->client->request('GET', '/');
 

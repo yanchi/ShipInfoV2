@@ -37,7 +37,7 @@ class IrregularStatusMailerTest extends TestCase
     private function items(): array
     {
         $company = (new FerryCompany())->setName('マルエーフェリー');
-        $route   = (new Route())->setFerryCompany($company)->setName('航路')->setDirection(RouteDirectionEnum::Down);
+        $route   = (new Route())->setFerryCompany($company)->setName('航路')->setDestinationPort('那覇')->setDirection(RouteDirectionEnum::Down);
         $status  = (new OperationStatus())
             ->setRoute($route)
             ->setStatus(OperationStatusEnum::Cancelled)
@@ -90,7 +90,7 @@ TEXT, $body);
     public function testSkippedPortIsLabeledSkipped(): void
     {
         $company = (new FerryCompany())->setName('マルエーフェリー');
-        $route   = (new Route())->setFerryCompany($company)->setName('航路')->setDirection(RouteDirectionEnum::Down);
+        $route   = (new Route())->setFerryCompany($company)->setName('航路')->setDestinationPort('那覇')->setDirection(RouteDirectionEnum::Down);
         $status  = (new OperationStatus())
             ->setRoute($route)
             ->setStatus(OperationStatusEnum::Operating)
@@ -115,7 +115,7 @@ TEXT, $body);
     public function testExtraPortsAreLabeledExtra(): void
     {
         $company = (new FerryCompany())->setName('マルエーフェリー');
-        $route   = (new Route())->setFerryCompany($company)->setName('航路')->setDirection(RouteDirectionEnum::Up);
+        $route   = (new Route())->setFerryCompany($company)->setName('航路')->setDestinationPort('鹿児島')->setDirection(RouteDirectionEnum::Up);
         $note    = '※ 亀徳港(徳之島)には寄港いたしません。';
         $items   = [new IrregularService($company, $route, new \DateTimeImmutable('2026-10-28'), null, [
             new IrregularPort('那覇', 'フェリー波之上', new \DateTime('2026-10-28 05:00'), OperationStatusEnum::Extra, null),
