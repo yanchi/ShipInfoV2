@@ -7,9 +7,9 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 .specify/memory/constitution.md が 2.2.0（Last Amended 2026-11-24）で、ディレクトリ規約に「同じ公式サイトのグループ会社は親会社のスクレイパーを継いでよい」があることを確かめる（plan の段階で改定済み。無ければ実装を止めて `/speckit.constitution` で改定する）
-- [ ] T002 [P] scraper/tests/fixtures/amami/：specs/20-amami-kaiun-route/samples/ の3ファイルを `amami_20261124.html`・`ship_detail_amami_20261124.html`・`ship_detail_kikai_20261124.html` の名前でコピーする。あわせて便検索の結果の fixture を作る：`search_down_20261126.html`（鹿児島→平土野、フェリーあまみ 2026年11月26日 17:30 → 2026年11月27日 12:20、会社名「奄美海運」）・`search_mixed_20261126.html`（鹿児島→名瀬で、「マリックスライン㈱」の行と「奄美海運」の行。奄美海運の行を先に置いたもの）。形は scraper/tests/fixtures/marue/search_ship.html・search_other_company.html と同じ `table.s-result`
-- [ ] T003 コミット（setup）
+- [X] T001 .specify/memory/constitution.md が 2.2.0（Last Amended 2026-11-24）で、ディレクトリ規約に「同じ公式サイトのグループ会社は親会社のスクレイパーを継いでよい」があることを確かめる（plan の段階で改定済み。無ければ実装を止めて `/speckit.constitution` で改定する）
+- [X] T002 [P] scraper/tests/fixtures/amami/：specs/20-amami-kaiun-route/samples/ の3ファイルを `amami_20261124.html`・`ship_detail_amami_20261124.html`・`ship_detail_kikai_20261124.html` の名前でコピーする。あわせて便検索の結果を実サイトから保存する：`search_down_20261126.html`（鹿児島→平土野、フェリーあまみ 2026年11月26日 17:30 → 2026年11月27日 12:20、会社名「奄美海運」）・`search_mixed_20261126.html`（鹿児島→名瀬。実際は「マリックスライン㈱」の行が先・「奄美海運」の行が後。奄美海運の行を先にした並びはテストの中で行を入れ替えて作る）
+- [X] T003 コミット（setup）
 
 ## Phase 2: Foundational（全ストーリーの前提）
 
