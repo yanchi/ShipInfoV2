@@ -24,7 +24,7 @@
 
 | name | website_url | scraper_class | ship_names | aliases | parent_company_id |
 |---|---|---|---|---|---|
-| 奄美海運 | https://www.aline-ferry.com/amami/ | AmamiKaiun | ["フェリーあまみ", "フェリーきかい"] | ["A\"LINE（エーライン）"] | マルエーフェリーの id（scraper_class = 'MarueFerry' の行。無ければ NULL） |
+| 奄美海運 | https://www.aline-ferry.com/amami/ | AmamiKaiun | ["フェリーあまみ", "フェリーきかい"] | ["Aライン（エーライン）"] | マルエーフェリーの id（scraper_class = 'MarueFerry' の行。無ければ NULL） |
 
 ### ports（research R10）
 

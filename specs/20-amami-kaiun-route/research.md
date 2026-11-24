@@ -141,7 +141,7 @@
 
 **Decision**:
 
-- `ferry_companies` に奄美海運を足す：name「奄美海運」、website_url `https://www.aline-ferry.com/amami/`、scraper_class `AmamiKaiun`、ship_names `["フェリーあまみ","フェリーきかい"]`、aliases `["A\"LINE（エーライン）"]`
+- `ferry_companies` に奄美海運を足す：name「奄美海運」、website_url `https://www.aline-ferry.com/amami/`、scraper_class `AmamiKaiun`、ship_names `["フェリーあまみ","フェリーきかい"]`、aliases `["Aライン（エーライン）"]`（マルエーフェリーと同じ表記）
 - `ferry_companies` に `parent_company_id`（自分への FK、NULL 可）を足し、奄美海運にマルエーフェリーの id を入れる。会社ページ・会社カードでは「マルエーフェリーのグループ会社」と出し、マルエーフェリーの会社ページへリンクする
 - マルエーの会社ページには奄美海運の便を入れない（`PortBoard::forCompany()` は会社 ID で絞っているので、今のまま）
 
