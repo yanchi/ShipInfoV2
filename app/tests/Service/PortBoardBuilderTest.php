@@ -259,6 +259,66 @@ class PortBoardBuilderTest extends TestCase
         $this->assertNull($this->row($board, 0, RouteDirectionEnum::Up, '那覇')->entries[0]->companyId);
     }
 
+    /**
+     * 区切り＝(方向, 終点)（20-amami-kaiun-route）。下りの名瀬は那覇行きと平土野行きで別の区切り、
+     * 上りの名瀬は1つの区切りに本線と支線の便が時刻順に並ぶ。乗り場は航路 × 港で付く。
+     */
+    public function testSectionsByArrivalPort(): void
+    {
+        $p = $this->ports;
+        foreach (['喜界', '古仁屋', '平土野'] as $i => $name) {
+            $port = (new Port())->setName($name);
+            $this->setId($port, 10 + $i);
+            $p[$name] = $port;
+        }
+        $amami = (new FerryCompany())->setName('奄美海運');
+        $this->setId($amami, 3);
+        $amamiDown = (new Route())->setFerryCompany($amami)->setDirection(RouteDirectionEnum::Down);
+        $amamiUp   = (new Route())->setFerryCompany($amami)->setDirection(RouteDirectionEnum::Up);
+        $this->setId($amamiDown, 5);
+        $this->setId($amamiUp, 6);
+
+        $stops = [
+            ['direction' => RouteDirectionEnum::Down, 'departurePorts' => [$p['鹿児島'], $p['名瀬']], 'arrivalPort' => $p['那覇'], 'routeIds' => $this->routeIds(RouteDirectionEnum::Down), 'boardingPlaces' => []],
+            ['direction' => RouteDirectionEnum::Down, 'departurePorts' => [$p['鹿児島'], $p['喜界'], $p['名瀬'], $p['古仁屋']], 'arrivalPort' => $p['平土野'], 'routeIds' => [5], 'boardingPlaces' => [5 => [(int) $p['鹿児島']->getId() => '鹿児島本港北埠頭']]],
+            ['direction' => RouteDirectionEnum::Up, 'departurePorts' => [$p['那覇'], $p['平土野'], $p['古仁屋'], $p['名瀬'], $p['喜界']], 'arrivalPort' => $p['鹿児島'], 'routeIds' => [...$this->routeIds(RouteDirectionEnum::Up), 6], 'boardingPlaces' => []],
+        ];
+        $departure = fn (Route $route, string $port, string $ship, string $at) => (new DepartureStatus())
+            ->setRoute($route)->setPort($p[$port])->setDepartureDate(new \DateTime('2026-10-01'))->setShipName($ship)
+            ->setStatus(OperationStatusEnum::Operating)->setScheduledDepartureAt(new \DateTime("2026-10-01 {$at}"))
+            ->setCheckedAt(new \DateTime('2026-10-01 06:00'));
+
+        $board = $this->builder->build($stops, [
+            $departure($this->routes['marue_down'], '名瀬', '本線丸', '05:50'),
+            $departure($amamiDown, '名瀬', '支線丸', '07:30'),
+            $departure($this->routes['marue_down'], '鹿児島', '本線丸', '18:00'),
+            $departure($amamiDown, '鹿児島', '支線丸', '17:30'),
+            $departure($amamiUp, '名瀬', '支線丸', '18:20'),
+            $departure($this->routes['marue_up'], '名瀬', '本線丸', '17:50'),
+        ], $this->today, 1);
+
+        $directions = $board->days[0]->directions;
+        $this->assertSame(['下り（那覇行き）', '下り（平土野行き）', '上り（鹿児島行き）'], array_map(static fn ($d) => $d->label(), $directions));
+        $this->assertSame(['down-7', 'down-12', 'up-1'], array_map(static fn ($d) => $d->sectionKey, $directions));
+
+        $ships = static fn ($direction, string $port) => array_map(
+            static fn (PortBoardEntry $e) => $e->shipName,
+            array_values(array_filter($direction->rows, static fn ($r) => $r->port->getName() === $port))[0]->entries,
+        );
+        $this->assertSame(['本線丸'], $ships($directions[0], '名瀬'));
+        $this->assertSame(['支線丸'], $ships($directions[1], '名瀬'));
+        $this->assertSame(['本線丸', '支線丸'], $ships($directions[2], '名瀬'));
+
+        // 乗り場は支線の鹿児島だけ
+        $kagoshimaDown = array_values(array_filter($directions[1]->rows, static fn ($r) => $r->port->getName() === '鹿児島'))[0];
+        $this->assertSame('鹿児島本港北埠頭', $kagoshimaDown->entries[0]->boardingPlace);
+        $this->assertNull(array_values(array_filter($directions[0]->rows, static fn ($r) => $r->port->getName() === '鹿児島'))[0]->entries[0]->boardingPlace);
+
+        // 会社で絞っても区切りのキーは残る
+        $amamiBoard = $board->forCompany(3);
+        $this->assertSame(['down-12', 'up-1'], array_map(static fn ($d) => $d->sectionKey, $amamiBoard->days[0]->directions));
+    }
+
     // ------------------------------------------------------------------
 
     /** @param list<DepartureStatus> $statuses */

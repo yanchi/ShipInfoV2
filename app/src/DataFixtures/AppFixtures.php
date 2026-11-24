@@ -37,16 +37,27 @@ class AppFixtures extends Fixture
 {
     private const SOURCE_URL = 'https://example.invalid/fixtures';
 
-    /** 港名 => 別名（マイグレーションと同じ） */
+    /** 港名 => [別名, slug, display_name]（マイグレーションと同じ） */
     private const PORTS = [
-        '鹿児島' => ['鹿児島新港', '鹿児島'],
-        '名瀬'   => ['名瀬港', '名瀬'],
-        '亀徳'   => ['亀徳新港', '亀徳港', '亀徳'],
-        '和泊'   => ['和泊港', '和泊'],
-        '与論'   => ['与論港', '与論'],
-        '本部'   => ['本部港', '本部'],
-        '那覇'   => ['那覇港', '那覇'],
+        '鹿児島' => [['鹿児島新港', '鹿児島', '鹿児島本港', '北埠頭'], 'kagoshima', null],
+        '名瀬'   => [['名瀬港', '名瀬'], 'naze', '奄美大島（名瀬港）'],
+        '亀徳'   => [['亀徳新港', '亀徳港', '亀徳'], 'kametoku', '徳之島（亀徳港）'],
+        '和泊'   => [['和泊港', '和泊'], 'wadomari', '沖永良部島（和泊港）'],
+        '与論'   => [['与論港', '与論'], 'yoron', '与論島（与論港）'],
+        '本部'   => [['本部港', '本部'], 'motobu', '沖縄（本部港）'],
+        '那覇'   => [['那覇港', '那覇'], 'naha', '沖縄（那覇港）'],
+        '喜界'   => [['喜界島', '喜界港', '湾港', '喜界'], 'kikai', '喜界島（湾港）'],
+        '古仁屋' => [['古仁屋港', '古仁屋漁港', '古仁屋'], 'koniya', '奄美大島（古仁屋港）'],
+        '平土野' => [['平土野港', '平土野'], 'hetono', '徳之島（平土野港）'],
     ];
+
+    /** 奄美海運（Version20261125000000 と同じ）。方向 => [港名, day_offset, 乗り場] */
+    private const AMAMI_STOPS = [
+        'down' => [['鹿児島', 0, '鹿児島本港北埠頭'], ['喜界', 1, null], ['名瀬', 1, null], ['古仁屋', 1, null], ['平土野', 1, null]],
+        'up'   => [['平土野', 0, null], ['古仁屋', 0, null], ['名瀬', 0, null], ['喜界', 0, null], ['鹿児島', 1, null]],
+    ];
+
+    private const AMAMI_CODES = ['鹿児島' => '50', '喜界' => '75', '名瀬' => '70', '古仁屋' => '77', '平土野' => '79'];
 
     private const MARUE_CODES = [
         '鹿児島' => '50', '名瀬' => '70', '亀徳' => '78', '和泊' => '80',
@@ -100,6 +111,7 @@ class AppFixtures extends Fixture
         [$marueDown, $marueUp, $marixDown, $marixUp] = $routeEntities;
         $ports                                       = $this->loadPorts($manager, $marue, $routeEntities);
         $this->loadDepartures($manager, $ports, $marix, $marueDown, $marueUp, $marixDown, $marixUp);
+        $this->loadAmami($manager, $marue, $ports, $today);
 
         $manager->flush();
     }
@@ -113,14 +125,17 @@ class AppFixtures extends Fixture
      */
     private function loadPorts(ObjectManager $manager, FerryCompany $marue, array $routes): array
     {
+        /** @var array<string, Port> $ports */
         $ports = [];
-        foreach (self::PORTS as $name => $aliases) {
-            $ports[$name] = (new Port())->setName($name)->setAliases($aliases);
+        foreach (self::PORTS as $name => [$aliases, $slug, $displayName]) {
+            $ports[$name] = (new Port())->setName($name)->setAliases($aliases)->setSlug($slug)->setDisplayName($displayName);
             $manager->persist($ports[$name]);
+        }
+        foreach (self::MARUE_CODES as $name => $code) {
             $manager->persist((new PortCompanyCode())
                 ->setPort($ports[$name])
                 ->setFerryCompany($marue)
-                ->setExternalCode(self::MARUE_CODES[$name]));
+                ->setExternalCode($code));
         }
 
         foreach ($routes as $route) {
@@ -175,6 +190,55 @@ class AppFixtures extends Fixture
 
         // 3日先の名瀬発はマルエーの運航予定
         $manager->persist($this->makeDeparture($marueDown, $ports['名瀬'], $day3, 'フェリーあけぼの', null, $day3->setTime(5, 50), $day3->setTime(19, 0)));
+    }
+
+    /**
+     * 奄美海運（20-amami-kaiun-route）。会社・航路・寄港地・港コードと、目視確認用の港別ステータス
+     * - 今日: 鹿児島 17:30 発の下り（通常運航・乗り場つき）、平土野 12:50 発の上り（平土野だけ条件付）
+     * - 明日: 下りの喜界・名瀬・古仁屋発（前日鹿児島発の便）
+     *
+     * @param array<string, Port> $ports
+     */
+    private function loadAmami(ObjectManager $manager, FerryCompany $marue, array $ports, \DateTime $today): void
+    {
+        $amami = $this->makeCompany('奄美海運', 'https://www.aline-ferry.com/amami/', 'AmamiKaiun')
+            ->setShipNames(['フェリーあまみ', 'フェリーきかい'])
+            ->setAliases(['Aライン（エーライン）'])
+            ->setParentCompany($marue);
+        $manager->persist($amami);
+
+        $down = $this->makeRoute($amami, '鹿児島〜平土野（下り）', '鹿児島', '平土野');
+        $up   = $this->makeRoute($amami, '平土野〜鹿児島（上り）', '平土野', '鹿児島');
+        foreach (['down' => $down, 'up' => $up] as $key => $route) {
+            $manager->persist($route);
+            $manager->persist($this->makeStatus($route, $key === 'down' ? OperationStatusEnum::Operating : OperationStatusEnum::Delayed, $key === 'down' ? null : '平土野港(徳之島)条件付き運航', $today));
+            foreach (self::AMAMI_STOPS[$key] as $i => [$name, $offset, $boardingPlace]) {
+                $manager->persist((new RouteStop())
+                    ->setRoute($route)
+                    ->setPort($ports[$name])
+                    ->setStopOrder($i + 1)
+                    ->setDayOffset($offset)
+                    ->setBoardingPlace($boardingPlace));
+            }
+        }
+        foreach (self::AMAMI_CODES as $name => $code) {
+            $manager->persist((new PortCompanyCode())->setPort($ports[$name])->setFerryCompany($amami)->setExternalCode($code));
+        }
+
+        $day0     = \DateTimeImmutable::createFromMutable($today);
+        $tomorrow = $day0->modify('+1 day');
+        $arrival  = $tomorrow->setTime(12, 20);
+        $manager->persist($this->makeDeparture($down, $ports['鹿児島'], $day0, 'フェリーきかい', OperationStatusEnum::Operating, $day0->setTime(17, 30), $arrival));
+        foreach ([['喜界', '05:00'], ['名瀬', '07:30'], ['古仁屋', '10:00']] as [$name, $time]) {
+            [$h, $m] = array_map('intval', explode(':', $time));
+            $manager->persist($this->makeDeparture($down, $ports[$name], $tomorrow, 'フェリーきかい', OperationStatusEnum::Operating, $tomorrow->setTime($h, $m), $arrival));
+        }
+        $upArrival = $tomorrow->setTime(8, 30);
+        $detail    = '11/24(火)鹿児島発/下り便　11/25(水)平土野発/上り便　平土野港(徳之島)条件付き運航';
+        foreach ([['平土野', '12:50', OperationStatusEnum::Delayed], ['古仁屋', '15:30', OperationStatusEnum::Operating], ['名瀬', '18:20', OperationStatusEnum::Operating], ['喜界', '21:00', OperationStatusEnum::Operating]] as [$name, $time, $status]) {
+            [$h, $m] = array_map('intval', explode(':', $time));
+            $manager->persist($this->makeDeparture($up, $ports[$name], $day0, 'フェリーあまみ', $status, $day0->setTime($h, $m), $upArrival, $status === OperationStatusEnum::Delayed ? $detail : null));
+        }
     }
 
     private function makeDeparture(
