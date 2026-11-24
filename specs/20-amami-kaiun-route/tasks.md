@@ -68,10 +68,10 @@
 - [ ] T033 [US2] scraper/scraper/scrapers/marue_ferry/statuses.py：no_service の行の他社運航の目印を、`next((r for r in rows if r.is_other_company), None)` ＋「マリックス」の判定から、他社の行のうち `OPERATED_BY_SCRAPER` の会社の行を探す形にする。会社名の語は `OPERATED_BY_SCRAPER` から引く小さな表（`{"MarixLine": "マリックス"}`）を state.py に置く。`OPERATED_BY_SCRAPER` が None なら常に None（research R4）
 - [ ] T034 [US2] scraper/tests/test_marue_ferry.py：`search_mixed_20261126.html`（奄美海運の行が先・マリックスの行が後）を読ませると、マルエーの no_service の行の `operated_by_company_id` がマリックス。奄美海運の行だけ（マリックスの行が無い）なら NULL
 - [ ] T035 [US2] `make test-scraper` を通してコミット（US2 スクレイパー）
-- [ ] T036 [US2] app/src/View/PortBoardEntry.php：`?string $boardingPlace = null` を足す。app/src/Service/PortBoardBuilder.php は、区切りの航路の寄港地（route id × 港 id → boarding_place）の表を作って、便のエントリに入れる（`findBoardStops()` は寄港地を全部読んでいるので、そこで区切りごとに `boardingPlaces: array<int, array<int, string>>`（route id → 港 id → 乗り場。値がある寄港地だけ）を足して返す。クエリは増やさない。T024 の `@param` の型にも足す）
-- [ ] T037 [US2] app/templates/status/_port_entry.html.twig：2段目（船名／会社名・着時刻）の船名の後ろに、`entry.boardingPlace` があれば `<span>乗り場：{{ entry.boardingPlace }}</span>` を出す（contracts/board-display.md）
-- [ ] T038 [US2] app/tests/Service/PortBoardBuilderTest.php・app/tests/Controller/StatusControllerTest.php：奄美海運の鹿児島発の便に `boardingPlace`「鹿児島本港北埠頭」、マルエーの鹿児島発の便は NULL。`/ports/kagoshima` に「乗り場：鹿児島本港北埠頭」が1回だけ（奄美海運の便の数だけ）出て、マルエーの便のブロックには出ない
-- [ ] T039 [US2] `make test-php`・`make phpstan`・`make cs-php` を通してコミット（US2 Web）
+- [X] T036 [US2] app/src/View/PortBoardEntry.php：`?string $boardingPlace = null` を足す。app/src/Service/PortBoardBuilder.php は、区切りの航路の寄港地（route id × 港 id → boarding_place）の表を作って、便のエントリに入れる（`findBoardStops()` は寄港地を全部読んでいるので、そこで区切りごとに `boardingPlaces: array<int, array<int, string>>`（route id → 港 id → 乗り場。値がある寄港地だけ）を足して返す。クエリは増やさない。T024 の `@param` の型にも足す）
+- [X] T037 [US2] app/templates/status/_port_entry.html.twig：2段目（船名／会社名・着時刻）の船名の後ろに、`entry.boardingPlace` があれば `<span>乗り場：{{ entry.boardingPlace }}</span>` を出す（contracts/board-display.md）
+- [X] T038 [US2] app/tests/Service/PortBoardBuilderTest.php・app/tests/Controller/StatusControllerTest.php：奄美海運の鹿児島発の便に `boardingPlace`「鹿児島本港北埠頭」、マルエーの鹿児島発の便は NULL。`/ports/kagoshima` に「乗り場：鹿児島本港北埠頭」が1回だけ（奄美海運の便の数だけ）出て、マルエーの便のブロックには出ない
+- [X] T039 [US2] `make test-php`・`make phpstan`・`make cs-php` を通してコミット（US2 Web）
 
 **Checkpoint**: 名瀬・鹿児島で3社の便を比べられ、鹿児島の乗り場の違いが分かる
 
@@ -80,11 +80,11 @@
 **Goal**: 奄美海運のカード・会社ページ（船の名前・グループ会社）・通知（FR-011〜FR-013）
 **Independent Test**: トップに奄美海運のカード。奄美海運の会社ページに「運航船：フェリーあまみ・フェリーきかい」と「マルエーフェリーのグループ会社」（リンク）。マルエーの会社ページに奄美海運の便が無い。通知の方向が「上り（鹿児島行き）」
 
-- [ ] T040 [US3] app/templates/status/company.html.twig：`company.parentCompany` があれば、船の名前・別名の1行（`.company-aliases`）に ` ／ ` でつないで `<a href="{{ path('app_status_company', {id: company.parentCompany.id}) }}">{{ company.parentCompany.name }}</a>のグループ会社` を足す（親が無効な会社ならリンクにせず名前だけ）。1行を出す条件にも parentCompany を入れる
-- [ ] T041 [P] [US3] app/src/View/IrregularService.php：`directionLabel()` を `{direction の label}（{route.destinationPort}行き）` にする（destinationPort が空なら方向だけ。direction が無ければ今まで通り航路名）
-- [ ] T042 [US3] app/src/Controller/StatusController.php：トップの会社カード・`routeBadges()`・`routesWithExtra()`・`splitIdleCompanies()` が方向（`RouteDirectionEnum`）で航路を探しているところを見て、同じ方向の区切りが2つあっても奄美海運の航路が自分の区切りを見るようにする。CompanyDaysBuilder・`PortBoardDay::hasDeparturesOf()`・`hasRegularDeparturesOf()`・`midwayDeparturesOf()` も同じ。完了の条件は T043 の (7) のテストが通ること（通れば直さなくてよい）
-- [ ] T043 [US3] app/tests/Controller/StatusControllerTest.php・app/tests/Service/IrregularServiceCollectorTest.php・app/tests/Command/NotifyIrregularStatusesCommandTest.php・app/tests/Controller/SeoControllerTest.php：(1) トップに奄美海運のカード、(2) 奄美海運の会社ページに船の名前とグループ会社のリンク（`/company/{マルエーの id}`）、マルエーの会社ページには出ない、(3) マルエーの会社ページに「フェリーあまみ」「フェリーきかい」が出ない、(4) 奄美海運の会社ページのボードは「下り（平土野行き）」「上り（鹿児島行き）」だけ、(5) 通知メールに「会社名: 奄美海運」「方向　: 上り（鹿児島行き）」、マルエーは「方向　: 下り（那覇行き）」のまま、(6) sitemap.xml に `/ports/kikai`・`/ports/koniya`・`/ports/hetono` と奄美海運の会社ページ、(7) 同じ日に「下り（那覇行き）」「下り（平土野行き）」の両方に便があるとき、トップのマルエー・奄美海運それぞれのカードの航路の要約と、それぞれの会社ページの日ごとの状態（便あり・便なし・情報なし）と要約行が、自分の航路の便だけで決まる（ほかの会社の区切りの便で「便あり」にならない）
-- [ ] T044 [US3] `make test-php`・`make phpstan`・`make cs-php`・`make lint-php` を通してコミット（US3）
+- [X] T040 [US3] app/templates/status/company.html.twig：`company.parentCompany` があれば、船の名前・別名の1行（`.company-aliases`）に ` ／ ` でつないで `<a href="{{ path('app_status_company', {id: company.parentCompany.id}) }}">{{ company.parentCompany.name }}</a>のグループ会社` を足す（親が無効な会社ならリンクにせず名前だけ）。1行を出す条件にも parentCompany を入れる
+- [X] T041 [P] [US3] app/src/View/IrregularService.php：`directionLabel()` を `{direction の label}（{route.destinationPort}行き）` にする（destinationPort が空なら方向だけ。direction が無ければ今まで通り航路名）
+- [X] T042 [US3] app/src/Controller/StatusController.php：トップの会社カード・`routeBadges()`・`routesWithExtra()`・`splitIdleCompanies()` が方向（`RouteDirectionEnum`）で航路を探しているところを見て、同じ方向の区切りが2つあっても奄美海運の航路が自分の区切りを見るようにする。CompanyDaysBuilder・`PortBoardDay::hasDeparturesOf()`・`hasRegularDeparturesOf()`・`midwayDeparturesOf()` も同じ。完了の条件は T043 の (7) のテストが通ること（通れば直さなくてよい）
+- [X] T043 [US3] app/tests/Controller/StatusControllerTest.php・app/tests/Service/IrregularServiceCollectorTest.php・app/tests/Command/NotifyIrregularStatusesCommandTest.php・app/tests/Controller/SeoControllerTest.php：(1) トップに奄美海運のカード、(2) 奄美海運の会社ページに船の名前とグループ会社のリンク（`/company/{マルエーの id}`）、マルエーの会社ページには出ない、(3) マルエーの会社ページに「フェリーあまみ」「フェリーきかい」が出ない、(4) 奄美海運の会社ページのボードは「下り（平土野行き）」「上り（鹿児島行き）」だけ、(5) 通知メールに「会社名: 奄美海運」「方向　: 上り（鹿児島行き）」、マルエーは「方向　: 下り（那覇行き）」のまま、(6) sitemap.xml に `/ports/kikai`・`/ports/koniya`・`/ports/hetono` と奄美海運の会社ページ、(7) 同じ日に「下り（那覇行き）」「下り（平土野行き）」の両方に便があるとき、トップのマルエー・奄美海運それぞれのカードの航路の要約と、それぞれの会社ページの日ごとの状態（便あり・便なし・情報なし）と要約行が、自分の航路の便だけで決まる（ほかの会社の区切りの便で「便あり」にならない）
+- [X] T044 [US3] `make test-php`・`make phpstan`・`make cs-php`・`make lint-php` を通してコミット（US3）
 
 **Checkpoint**: トップ・会社ページ・通知に奄美海運が出る
 
