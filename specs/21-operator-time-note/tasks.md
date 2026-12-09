@@ -23,8 +23,8 @@
 
 ### Tests for User Story 1
 
-- [ ] T002 [P] [US1] `testOperatedByOtherCompanyFutureIsScheduled` に `assertTrue($entries[0]->timePending)` を足し、`testOperatedByOtherCompanyTodayIsNoInfo`・`testOperatedByIsIgnoredWhenOperatorRowExists` と便がある行（ルール2）のテストに `assertFalse(...->timePending)` を足す in app/tests/Service/PortBoardBuilderTest.php
-- [ ] T003 [P] [US1] 港のページのテストを足す：(a) 明日以降の日に他社運航の目印だけがある行に `.time-pending` が1つあり、文言が「時刻は〈運航会社名〉の発表後（前日ごろ）」で、「発」の時刻が無い (b) 今日の同じ形の行と、時刻のある運航予定の行には `.time-pending` が無い。既存の `createPortBoardData()` などの作り方に合わせる in app/tests/Controller/StatusControllerTest.php
+- [ ] T002 [P] [US1] `testOperatedByOtherCompanyFutureIsScheduled` に `assertTrue($entries[0]->timePending)` を足し、`testOperatedByOtherCompanyTodayIsNoInfo`・`testOperatedByIsIgnoredWhenOperatorRowExists` ・`testInactiveOperatorIsTreatedAsNoService`（便なし）と便がある行（ルール2）のテストに `assertFalse(...->timePending)` を足す in app/tests/Service/PortBoardBuilderTest.php
+- [ ] T003 [P] [US1] 港のページのテストを足す：(a) 明日以降の日に他社運航の目印だけがある行に `.time-pending` が1つあり、文言が「時刻は〈運航会社名〉の発表後（前日ごろ）」で、「発」の時刻が無い (b) 今日の同じ形の行と、時刻のある運航予定の行には `.time-pending` が無い (c) 運航会社の会社ページにも (a) の行が `.time-pending` つきで出る（会社ページは全港のボードを `forCompany()` で絞るので、ルール3の行は運航会社のページに出る）。データは既存の `createPortBoardData()` などに合わせ、他社運航の目印（`operatedByCompany` を付けた no_service の行）を作れなければ、それを作るヘルパーを足す in app/tests/Controller/StatusControllerTest.php
 
 ### Implementation for User Story 1
 
