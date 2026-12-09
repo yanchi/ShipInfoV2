@@ -124,6 +124,8 @@ class PortBoardBuilderTest extends TestCase
         $this->assertCount(1, $entries);
         $this->assertSame(DepartureDisplayStateEnum::NoInfo, $entries[0]->state);
         $this->assertSame('マリックスライン', $entries[0]->companyName);
+        // 今日は「前日ごろ」を過ぎているので、時刻の発表待ちの一言は出さない（21-operator-time-note）
+        $this->assertFalse($entries[0]->timePending);
     }
 
     public function testOperatedByOtherCompanyFutureIsScheduled(): void
@@ -136,6 +138,9 @@ class PortBoardBuilderTest extends TestCase
         $entries = $this->row($board, 2, RouteDirectionEnum::Down, '名瀬')->entries;
         $this->assertSame(DepartureDisplayStateEnum::Scheduled, $entries[0]->state);
         $this->assertSame('マリックスライン', $entries[0]->companyName);
+        // 時刻はマリックスの発表待ち（21-operator-time-note FR-001）
+        $this->assertTrue($entries[0]->timePending);
+        $this->assertNull($entries[0]->departureAt);
     }
 
     public function testInactiveOperatorIsTreatedAsNoService(): void
@@ -148,6 +153,7 @@ class PortBoardBuilderTest extends TestCase
         $entries = $this->row($board, 2, RouteDirectionEnum::Down, '名瀬')->entries;
         $this->assertSame(DepartureDisplayStateEnum::NoService, $entries[0]->state);
         $this->assertNull($entries[0]->companyName);
+        $this->assertFalse($entries[0]->timePending);
     }
 
     public function testOperatedByIsIgnoredWhenOperatorRowExists(): void
@@ -160,6 +166,7 @@ class PortBoardBuilderTest extends TestCase
         $entries = $this->row($board, 0, RouteDirectionEnum::Down, '名瀬')->entries;
         $this->assertCount(1, $entries);
         $this->assertSame(OperationStatusEnum::Cancelled, $entries[0]->status);
+        $this->assertFalse($entries[0]->timePending);
     }
 
     public function testNullStatusIsScheduled(): void
@@ -172,6 +179,8 @@ class PortBoardBuilderTest extends TestCase
         $entries = $this->row($board, 3, RouteDirectionEnum::Down, '名瀬')->entries;
         $this->assertSame(DepartureDisplayStateEnum::Scheduled, $entries[0]->state);
         $this->assertSame('フェリーあけぼの', $entries[0]->shipName);
+        // 自社の便（ルール2）は時刻があるので一言は出さない
+        $this->assertFalse($entries[0]->timePending);
     }
 
     public function testNoRowsIsNoInfo(): void

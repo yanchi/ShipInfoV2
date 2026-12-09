@@ -21,7 +21,7 @@ use App\View\PortBoardRow;
  * 1. その (date, 区切り, port) の行を全社分集める（行の航路が区切りの routeIds に入っているもの）
  * 2. no_service 以外（status が null の運航予定を含む）の行を、それぞれ1エントリにする
  * 3. 2 が0件で、他社運航の目印（operatedByCompany）がある no_service 行があれば、その会社のエントリを作る
- *    （今日以前 → 情報なし、明日以降 → 運航予定）
+ *    （今日以前 → 情報なし、明日以降 → 運航予定。運航予定は時刻がまだ無いので timePending を立てる。21-operator-time-note）
  * 4. まだ0件で no_service 行があれば「便なし」
  * 5. 行が1件も無ければ「情報なし」
  */
@@ -127,6 +127,8 @@ class PortBoardBuilder
                 companyName: $operator->getName(),
                 checkedAt: $s->getCheckedAt(),
                 companyId: $operator->getId(),
+                // 運航会社の行がまだ無い（発表は前日ごろ）。推測の時刻は出さず、テンプレートで一言を出す
+                timePending: $date > $today,
             )];
         }
 
