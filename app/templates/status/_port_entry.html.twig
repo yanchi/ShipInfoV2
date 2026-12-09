@@ -1,5 +1,6 @@
 {#
     便の1件分（港別・トップ・会社別で共通）。1段目に出港時刻とステータス、2段目に補足（FR-005・research R14）
+    2段目は 船名／会社名・乗り場（route_stops.boarding_place があるとき）・着時刻・確認時刻
 
     引数:
       entry:           App\View\PortBoardEntry
@@ -30,10 +31,14 @@
         {{ include('status/_status_warning.html.twig', {status: entry.status}) }}
     {% endif %}
     {%- set showCheckedAt = entry.checkedAtDiffersFrom(commonCheckedAt|default(null)) -%}
-    {% if entry.shipName or entry.companyName or entry.arrivalAt or showCheckedAt %}
+    {% if entry.shipName or entry.companyName or entry.boardingPlace or entry.arrivalAt or showCheckedAt %}
         <div class="small text-muted d-flex flex-wrap column-gap-2">
             {% if entry.shipName or entry.companyName %}
                 <span>{{ entry.shipName ? entry.shipName ~ '／' : '' }}{{ entry.companyName }}</span>
+            {% endif %}
+            {% if entry.boardingPlace %}
+                {#- 同じ港でも会社で乗り場が違うとき（鹿児島本港北埠頭。20-amami-kaiun-route R8） -#}
+                <span class="boarding-place">乗り場：{{ entry.boardingPlace }}</span>
             {% endif %}
             {% if entry.arrivalAt %}
                 <span>{{ entry.arrivalText(day) }}</span>

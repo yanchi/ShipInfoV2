@@ -16,12 +16,13 @@ final readonly class PortAlert
         public Port $port,
         public string $arrivalPortName,
         public PortBoardEntry $entry,
+        public string $sectionKey = '',
     ) {
     }
 
-    /** 一覧の行の id と同じ形（r-{Y-m-d}-{direction}-{portId}） */
+    /** 一覧の行の id と同じ形（r-{Y-m-d}-{区切りのキー}-{portId}） */
     public function anchor(): string
     {
-        return sprintf('r-%s-%s-%d', $this->date->format('Y-m-d'), $this->direction->value, $this->port->getId());
+        return sprintf('r-%s-%s-%d', $this->date->format('Y-m-d'), $this->sectionKey !== '' ? $this->sectionKey : $this->direction->value, $this->port->getId());
     }
 }

@@ -64,6 +64,10 @@ final readonly class PortBoardDay
     /**
      * その会社の、その方向の始発港（先頭の行）を除いた港を出る便（発表済み・運航予定）。
      *
+     * 区切り（方向, 終点）に複数の会社の航路がまとまると、先頭の行がその会社の始発港とは限らない
+     * （上り（鹿児島行き）の先頭は那覇で、奄美海運の始発港の平土野は途中に並ぶ）。それでも使い道
+     * （航路単位が便なし＝その会社の始発港を出る便が無い日）では、始発港の行にその会社の便が無いので結果は変わらない。
+     *
      * @return list<PortBoardEntry>
      */
     public function midwayDeparturesOf(int $companyId, RouteDirectionEnum $direction): array

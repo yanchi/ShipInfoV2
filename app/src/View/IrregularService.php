@@ -32,7 +32,7 @@ final readonly class IrregularService
 
     public function directionLabel(): string
     {
-        return $this->route->getDirection()?->label() ?? $this->route->getName();
+        return $this->route->getDirection()?->labelWithArrival($this->route->getDestinationPort()) ?? $this->route->getName();
     }
 
     public function statusText(): string

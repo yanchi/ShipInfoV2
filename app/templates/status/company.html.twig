@@ -8,7 +8,8 @@
 <div class="container pt-3 pb-4">
     {%- set shipNames = company.shipNames -%}
     {%- set aliases = company.aliases -%}
-    {%- set hasAliasLine = shipNames is not empty or aliases is not empty %}
+    {%- set parent = company.parentCompany -%}
+    {%- set hasAliasLine = shipNames is not empty or aliases is not empty or parent is not null %}
     <div class="page-heading d-flex flex-wrap align-items-baseline column-gap-2 {{ hasAliasLine ? 'mb-1' : 'mb-4' }}">
         <h1 class="h4 mb-0">{{ company.name }} 運航状況</h1>
         {% if company.websiteUrl %}
@@ -17,12 +18,22 @@
             </a>
         {% endif %}
     </div>
-    {#- 19-search-query-wording FR-005〜FR-007: 船の名前・別名を h1 のすぐ下に小さい1行で。両方無ければ出さない -#}
+    {#- 19-search-query-wording FR-005〜FR-007: 船の名前・別名を h1 のすぐ下に小さい1行で。両方無ければ出さない
+        20-amami-kaiun-route FR-012: 親会社があれば「〇〇のグループ会社」も同じ行に（親が有効ならリンク） -#}
     {% if hasAliasLine %}
         <p class="company-aliases small text-muted mb-4">
             {%- if shipNames is not empty %}運航船：{{ shipNames|join('・') }}{% endif -%}
             {%- if shipNames is not empty and aliases is not empty %} ／ {% endif -%}
             {%- if aliases is not empty %}別名：{{ aliases|join('・') }}{% endif -%}
+            {%- if parent is not null -%}
+                {%- if shipNames is not empty or aliases is not empty %} ／ {% endif -%}
+                {%- if parent.active -%}
+                    <a href="{{ path('app_status_company', {id: parent.id}) }}" class="text-reset">{{ parent.name }}</a>
+                {%- else -%}
+                    {{ parent.name }}
+                {%- endif -%}
+                のグループ会社
+            {%- endif -%}
         </p>
     {% endif %}
 
@@ -61,7 +72,7 @@
                 {% for direction in day.board.directions %}
                     {%- set commonCheckedAt = direction.commonCheckedAt -%}
                     <h3 class="h6 text-muted mt-3 mb-2 d-flex flex-wrap column-gap-2">
-                        <span>{{ direction.direction.label }}</span>
+                        <span>{{ direction.label }}</span>
                         {% if commonCheckedAt %}
                             <span class="checked-at small fw-normal ms-auto">{{ commonCheckedAt|date('n/j H:i') }}時点</span>
                         {% endif %}

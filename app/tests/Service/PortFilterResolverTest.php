@@ -18,7 +18,7 @@ class PortFilterResolverTest extends TestCase
 
     private PortFilterResolver $resolver;
 
-    /** @var list<array{direction: RouteDirectionEnum, departurePorts: list<Port>, arrivalPort: Port}> */
+    /** @var list<array{direction: RouteDirectionEnum, departurePorts: list<Port>, arrivalPort: Port, routeIds: list<int>, boardingPlaces: array<int, array<int, string>>}> */
     private array $boardStops;
 
     protected function setUp(): void
@@ -32,8 +32,8 @@ class PortFilterResolverTest extends TestCase
             (new \ReflectionProperty($p[$id], 'id'))->setValue($p[$id], $id);
         }
         $this->boardStops = [
-            ['direction' => RouteDirectionEnum::Down, 'departurePorts' => [$p[1], $p[3], $p[5]], 'arrivalPort' => $p[7]],
-            ['direction' => RouteDirectionEnum::Up, 'departurePorts' => [$p[7], $p[5], $p[3]], 'arrivalPort' => $p[1]],
+            ['direction' => RouteDirectionEnum::Down, 'departurePorts' => [$p[1], $p[3], $p[5]], 'arrivalPort' => $p[7], 'routeIds' => [1], 'boardingPlaces' => []],
+            ['direction' => RouteDirectionEnum::Up, 'departurePorts' => [$p[7], $p[5], $p[3]], 'arrivalPort' => $p[1], 'routeIds' => [2], 'boardingPlaces' => []],
         ];
     }
 

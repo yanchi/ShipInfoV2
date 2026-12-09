@@ -241,7 +241,7 @@ class StatusControllerTest extends WebTestCase
     public function testPortsShowsSkippedBadgeAndWarning(): void
     {
         $this->createPortBoardData(OperationStatusEnum::Skipped);
-        $anchor = sprintf('r-%s-down-%d', (new \DateTimeImmutable('tomorrow'))->format('Y-m-d'), $this->portId('名瀬'));
+        $anchor = sprintf('r-%s-down-%d-%d', (new \DateTimeImmutable('tomorrow'))->format('Y-m-d'), $this->portId('那覇'), $this->portId('名瀬'));
 
         $crawler = $this->client->request('GET', '/ports');
 
@@ -258,7 +258,7 @@ class StatusControllerTest extends WebTestCase
     public function testPortsShowsExtraBadgeAndWarning(): void
     {
         $this->createPortBoardData(OperationStatusEnum::Extra);
-        $anchor = sprintf('r-%s-down-%d', (new \DateTimeImmutable('tomorrow'))->format('Y-m-d'), $this->portId('名瀬'));
+        $anchor = sprintf('r-%s-down-%d-%d', (new \DateTimeImmutable('tomorrow'))->format('Y-m-d'), $this->portId('那覇'), $this->portId('名瀬'));
 
         $crawler = $this->client->request('GET', '/ports');
 
@@ -1255,6 +1255,138 @@ class StatusControllerTest extends WebTestCase
         $this->assertCount(1, $crawler->filter('nav a.active[href="/ports"][aria-current="page"]'));
     }
 
+    // ------------------------------------------------------------------
+    // 奄美海運・区切り（20-amami-kaiun-route）
+    // ------------------------------------------------------------------
+
+    /** 喜界・古仁屋・平土野のページに奄美海運の便が区切り（方向, 終点）ごとに出る */
+    public function testAmamiPortPagesShowSections(): void
+    {
+        $this->createAmamiData();
+
+        $crawler = $this->client->request('GET', '/ports/kikai');
+        $this->assertResponseIsSuccessful();
+        $this->assertSelectorTextContains('h1', '喜界島（湾港）発の運航状況');
+        $this->assertSame(['下り（平土野行き）', '上り（鹿児島行き）'], $this->sectionLabels($crawler, 0));
+        $this->assertStringContainsString('奄美テスト丸', $crawler->filter('section')->eq(0)->text());
+
+        $crawler = $this->client->request('GET', '/ports/koniya');
+        $this->assertResponseIsSuccessful();
+        $this->assertSelectorTextContains('h1', '奄美大島（古仁屋港）発の運航状況');
+
+        // 平土野は下りの終点なので上りだけ
+        $crawler = $this->client->request('GET', '/ports/hetono');
+        $this->assertResponseIsSuccessful();
+        $this->assertSelectorTextContains('h1', '徳之島（平土野港）発の運航状況');
+        $this->assertSame(['上り（鹿児島行き）'], $this->sectionLabels($crawler, 0));
+    }
+
+    /** 名瀬は3つの区切りに出る。行の id は重ならない */
+    public function testNazeShowsAllSectionsWithUniqueRowIds(): void
+    {
+        $this->createPortBoardData();
+        $this->createAmamiData();
+
+        $crawler = $this->client->request('GET', '/ports/naze');
+
+        $this->assertResponseIsSuccessful();
+        $this->assertSame(['下り（那覇行き）', '下り（平土野行き）', '上り（鹿児島行き）'], $this->sectionLabels($crawler, 0));
+        $ids = $crawler->filter('li.port-row')->each(static fn (Crawler $n) => (string) $n->attr('id'));
+        $this->assertNotEmpty($ids);
+        $this->assertSame($ids, array_values(array_unique($ids)));
+    }
+
+    /** 鹿児島の奄美海運の便にだけ乗り場が出る（FR-003） */
+    public function testBoardingPlaceShownOnlyForAmami(): void
+    {
+        $this->createPortBoardData();
+        $this->createAmamiData();
+
+        $crawler = $this->client->request('GET', '/ports/kagoshima');
+
+        $this->assertResponseIsSuccessful();
+        $places = $crawler->filter('.boarding-place');
+        $this->assertCount(1, $places);
+        $this->assertSame('乗り場：鹿児島本港北埠頭', trim($places->text()));
+        $entry = $crawler->filter('.port-entry')->reduce(static fn (Crawler $n) => $n->filter('.boarding-place')->count() > 0);
+        $this->assertStringContainsString('奄美テスト丸／奄美テスト海運', $entry->text());
+    }
+
+    /** トップに奄美海運のカード。会社ページに船の名前とグループ会社（親の会社ページへのリンク）、ボードは自分の区切りだけ */
+    public function testAmamiCardAndCompanyPage(): void
+    {
+        $this->createPortBoardData();
+        $parentId = $this->companyId('港別テスト運航会社');
+        $parent   = $this->entityManager()->find(FerryCompany::class, $parentId);
+        $amamiId  = $this->createAmamiData($parent);
+
+        $crawler = $this->client->request('GET', '/');
+        $this->assertResponseIsSuccessful();
+        $this->findCard($crawler, '奄美テスト海運');
+
+        $crawler = $this->client->request('GET', "/company/{$amamiId}");
+        $this->assertResponseIsSuccessful();
+        $line = $crawler->filter('.company-aliases');
+        $this->assertSame('運航船：奄美テスト丸 ／ 港別テスト運航会社のグループ会社', preg_replace('/\s+/u', ' ', trim($line->text())));
+        $this->assertSame("/company/{$parentId}", $line->filter('a')->attr('href'));
+        $this->assertSame(['下り（平土野行き）', '上り（鹿児島行き）'], $this->sectionLabels($crawler, 0));
+        $this->assertStringNotContainsString('港別テスト丸', $crawler->filter('body')->text());
+
+        // 親の会社ページには奄美海運の便もグループ会社の行も出ない
+        $crawler = $this->client->request('GET', "/company/{$parentId}");
+        $this->assertResponseIsSuccessful();
+        $this->assertStringNotContainsString('奄美テスト丸', $crawler->filter('body')->text());
+        $this->assertCount(0, $crawler->filter('.company-aliases'));
+    }
+
+    /** 同じ方向に区切りが2つあっても、カードの航路のバッジは自分の会社の便だけで決まる（T042） */
+    public function testCardBadgeUsesOwnSectionOnly(): void
+    {
+        $this->createPortBoardData();
+        $this->createAmamiData();
+        // 奄美海運の下りは今日の始発港の便が無い（航路単位は便なし）。本線の会社は今日名瀬を出る便がある
+        $this->entityManager()->createQuery('DELETE App\\Entity\\DepartureStatus d WHERE d.shipName = :ship AND d.departureDate = :today AND d.scheduledDepartureAt = :at')
+            ->setParameter('ship', '奄美テスト丸')
+            ->setParameter('today', new \DateTime('today'))
+            ->setParameter('at', (new \DateTime('today'))->setTime(17, 30))
+            ->execute();
+        $this->persistOperationStatus('奄美テスト海運 down', 0, OperationStatusEnum::NoService);
+
+        $crawler = $this->client->request('GET', '/');
+
+        $card = $this->findCard($crawler, '奄美テスト海運');
+        $item = $card->filter('.list-group-item')->reduce(static fn (Crawler $n) => str_contains($n->text(), '奄美テスト海運 down'));
+        $this->assertCount(1, $item);
+        $this->assertStringContainsString('便なし', $item->text());
+    }
+
+    /** sitemap に新しい港のページ */
+    public function testSitemapHasAmamiPorts(): void
+    {
+        $amamiId = $this->createAmamiData();
+
+        $this->client->request('GET', '/sitemap.xml');
+
+        $this->assertResponseIsSuccessful();
+        $xml = (string) $this->client->getResponse()->getContent();
+        foreach (['kikai', 'koniya', 'hetono'] as $slug) {
+            $this->assertStringContainsString("/ports/{$slug}</loc>", $xml);
+        }
+        $this->assertStringContainsString("/company/{$amamiId}</loc>", $xml);
+    }
+
+    /** dir=down は下りの2つの区切りだけ */
+    public function testDirDownShowsBothDownSections(): void
+    {
+        $this->createPortBoardData();
+        $this->createAmamiData();
+
+        $crawler = $this->client->request('GET', '/ports/kagoshima?dir=down');
+
+        $this->assertResponseIsSuccessful();
+        $this->assertSame(['下り（那覇行き）', '下り（平土野行き）'], $this->sectionLabels($crawler, 0));
+    }
+
     public function testPortPageLinksToOtherPorts(): void
     {
         $this->createPortBoardData();
@@ -1328,7 +1460,7 @@ class StatusControllerTest extends WebTestCase
     public function testPortsAlertSummaryLinksToRow(): void
     {
         $this->createPortBoardData(OperationStatusEnum::Cancelled);
-        $anchor = sprintf('r-%s-down-%d', (new \DateTimeImmutable('tomorrow'))->format('Y-m-d'), $this->portId('名瀬'));
+        $anchor = sprintf('r-%s-down-%d-%d', (new \DateTimeImmutable('tomorrow'))->format('Y-m-d'), $this->portId('那覇'), $this->portId('名瀬'));
 
         $crawler = $this->client->request('GET', '/ports');
 
@@ -1454,7 +1586,7 @@ class StatusControllerTest extends WebTestCase
     {
         $this->createPortBoardData(OperationStatusEnum::Cancelled);
         $this->client->getCookieJar()->set(new BrowserCookie('port_filter', 'port=' . $this->portId('鹿児島')));
-        $anchor = sprintf('r-%s-down-%d', (new \DateTimeImmutable('tomorrow'))->format('Y-m-d'), $this->portId('名瀬'));
+        $anchor = sprintf('r-%s-down-%d-%d', (new \DateTimeImmutable('tomorrow'))->format('Y-m-d'), $this->portId('那覇'), $this->portId('名瀬'));
 
         $crawler = $this->client->request('GET', '/');
 
@@ -1606,6 +1738,60 @@ class StatusControllerTest extends WebTestCase
         $em->persist($other);
         $this->persistCompany($operator);
         $this->createdCompanyIds[] = $other->getId();
+    }
+
+    /**
+     * 奄美海運のような支線の会社（鹿児島・喜界・名瀬・古仁屋 → 平土野、平土野・古仁屋・名瀬・喜界 → 鹿児島）。
+     * 今日の下り（鹿児島 17:30 発・喜界は翌日）と上り（喜界 21:00 発）の行を作る。下りの鹿児島は乗り場つき。
+     */
+    private function createAmamiData(?FerryCompany $parent = null): int
+    {
+        $em    = $this->entityManager();
+        $ports = [];
+        foreach (['鹿児島', '喜界', '名瀬', '古仁屋', '平土野'] as $name) {
+            $ports[$name] = $em->getRepository(Port::class)->findOneBy(['name' => $name]);
+            $this->assertNotNull($ports[$name], "ports に {$name} がありません（マイグレーションを確認）");
+        }
+        $company = (new FerryCompany())->setName('奄美テスト海運')->setActive(true)
+            ->setShipNames(['奄美テスト丸'])->setParentCompany($parent);
+        $today = new \DateTime('today');
+        /** @var array<string, Route> $routes */
+        $routes = [];
+        foreach ([
+            'down' => [RouteDirectionEnum::Down, ['鹿児島', '喜界', '名瀬', '古仁屋', '平土野']],
+            'up'   => [RouteDirectionEnum::Up, ['平土野', '古仁屋', '名瀬', '喜界', '鹿児島']],
+        ] as $key => [$direction, $stops]) {
+            $route = (new Route())
+                ->setFerryCompany($company)
+                ->setName("奄美テスト海運 {$key}")
+                ->setOriginPort($stops[0])
+                ->setDestinationPort($stops[4])
+                ->setDirection($direction)
+                ->setActive(true);
+            $em->persist($route);
+            foreach ($stops as $i => $name) {
+                $em->persist((new RouteStop())->setRoute($route)->setPort($ports[$name])->setStopOrder($i + 1)
+                    ->setBoardingPlace($key === 'down' && $name === '鹿児島' ? '鹿児島本港北埠頭' : null));
+            }
+            $routes[$key] = $route;
+        }
+        $em->persist($this->makeDeparture($routes['down'], $ports['鹿児島'], clone $today, '奄美テスト丸', OperationStatusEnum::Operating, (clone $today)->setTime(17, 30)));
+        $em->persist($this->makeDeparture($routes['down'], $ports['喜界'], (clone $today)->modify('+1 day'), '奄美テスト丸', OperationStatusEnum::Operating, (clone $today)->modify('+1 day')->setTime(5, 0)));
+        $em->persist($this->makeDeparture($routes['up'], $ports['喜界'], clone $today, '奄美テスト丸', OperationStatusEnum::Operating, (clone $today)->setTime(21, 0)));
+
+        return $this->persistCompany($company);
+    }
+
+    /**
+     * $dayIndex 番目の日付セクションの、区切りの見出し（「下り（那覇行き）」）の一覧。
+     *
+     * @return list<string>
+     */
+    private function sectionLabels(Crawler $crawler, int $dayIndex): array
+    {
+        return $crawler->filter('section')->eq($dayIndex)->filter('h3')->each(
+            static fn (Crawler $h) => trim($h->filter('span')->first()->text()),
+        );
     }
 
     /**

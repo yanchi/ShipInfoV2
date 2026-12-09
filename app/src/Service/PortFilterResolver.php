@@ -31,7 +31,7 @@ class PortFilterResolver
      * GET /ports。Cookie は読むだけで、書くのは不正な値を消すときだけ。
      * クエリの port が出発港の ID なら、その港のページ（/ports/{slug}）への転送先を返す（古い URL のため）。
      *
-     * @param list<array{direction: RouteDirectionEnum, departurePorts: list<Port>, arrivalPort: Port}> $boardStops
+     * @param list<array{direction: RouteDirectionEnum, departurePorts: list<Port>, arrivalPort: Port, routeIds: list<int>, boardingPlaces: array<int, array<int, string>>}> $boardStops
      */
     public function resolve(Request $request, array $boardStops): PortFilterResolution
     {
@@ -54,7 +54,7 @@ class PortFilterResolver
      * GET /ports/{slug}。港は URL のもの、方向は dir クエリ（不正なら両方向）。
      * Cookie は読むだけで（「保存を解除」を出すかの判定）、書き換えない。不正な値は消す。
      *
-     * @param list<array{direction: RouteDirectionEnum, departurePorts: list<Port>, arrivalPort: Port}> $boardStops
+     * @param list<array{direction: RouteDirectionEnum, departurePorts: list<Port>, arrivalPort: Port, routeIds: list<int>, boardingPlaces: array<int, array<int, string>>}> $boardStops
      */
     public function resolveForPort(Request $request, array $boardStops, Port $port): PortFilterResolution
     {
@@ -71,7 +71,7 @@ class PortFilterResolver
     /**
      * slug に合う出発港。出発港の一覧に無ければ null。
      *
-     * @param list<array{direction: RouteDirectionEnum, departurePorts: list<Port>, arrivalPort: Port}> $boardStops
+     * @param list<array{direction: RouteDirectionEnum, departurePorts: list<Port>, arrivalPort: Port, routeIds: list<int>, boardingPlaces: array<int, array<int, string>>}> $boardStops
      */
     public function findDeparturePortBySlug(array $boardStops, string $slug): ?Port
     {
@@ -81,7 +81,7 @@ class PortFilterResolver
     /**
      * トップの「4日分を見る」の移り先。保存した港があればその港のページ、無ければ /ports。
      *
-     * @param list<array{direction: RouteDirectionEnum, departurePorts: list<Port>, arrivalPort: Port}> $boardStops
+     * @param list<array{direction: RouteDirectionEnum, departurePorts: list<Port>, arrivalPort: Port, routeIds: list<int>, boardingPlaces: array<int, array<int, string>>}> $boardStops
      */
     public function moreUrl(PortFilter $filter, array $boardStops): string
     {
@@ -89,7 +89,7 @@ class PortFilterResolver
     }
 
     /**
-     * @param list<array{direction: RouteDirectionEnum, departurePorts: list<Port>, arrivalPort: Port}> $boardStops
+     * @param list<array{direction: RouteDirectionEnum, departurePorts: list<Port>, arrivalPort: Port, routeIds: list<int>, boardingPlaces: array<int, array<int, string>>}> $boardStops
      * @param callable(Port): bool $matches
      */
     private function findDeparturePort(array $boardStops, callable $matches): ?Port
@@ -110,7 +110,7 @@ class PortFilterResolver
      * - save:  値が正しくトークンも正しければ Cookie を書く。それ以外は書かずに条件の URL へ
      * - clear: トークンが正しければ Cookie を消す
      *
-     * @param list<array{direction: RouteDirectionEnum, departurePorts: list<Port>, arrivalPort: Port}> $boardStops
+     * @param list<array{direction: RouteDirectionEnum, departurePorts: list<Port>, arrivalPort: Port, routeIds: list<int>, boardingPlaces: array<int, array<int, string>>}> $boardStops
      * @param bool $tokenValid CSRF トークンが正しいか（Controller で確かめる）
      */
     public function submit(Request $request, array $boardStops, bool $tokenValid): PortFilterResolution
@@ -143,7 +143,7 @@ class PortFilterResolver
     /**
      * トップ用。クエリは見ず Cookie だけを読む（リダイレクトしない）。
      *
-     * @param list<array{direction: RouteDirectionEnum, departurePorts: list<Port>, arrivalPort: Port}> $boardStops
+     * @param list<array{direction: RouteDirectionEnum, departurePorts: list<Port>, arrivalPort: Port, routeIds: list<int>, boardingPlaces: array<int, array<int, string>>}> $boardStops
      */
     public function resolveFromCookie(Request $request, array $boardStops): PortFilterResolution
     {
@@ -155,7 +155,7 @@ class PortFilterResolver
     /**
      * 絞り込みの選択肢にする出発港（下りの寄港順 → 上りにしか無い港、重複なし）。
      *
-     * @param list<array{direction: RouteDirectionEnum, departurePorts: list<Port>, arrivalPort: Port}> $boardStops
+     * @param list<array{direction: RouteDirectionEnum, departurePorts: list<Port>, arrivalPort: Port, routeIds: list<int>, boardingPlaces: array<int, array<int, string>>}> $boardStops
      *
      * @return list<Port>
      */
@@ -172,7 +172,7 @@ class PortFilterResolver
     }
 
     /**
-     * @param list<array{direction: RouteDirectionEnum, departurePorts: list<Port>, arrivalPort: Port}> $boardStops
+     * @param list<array{direction: RouteDirectionEnum, departurePorts: list<Port>, arrivalPort: Port, routeIds: list<int>, boardingPlaces: array<int, array<int, string>>}> $boardStops
      *
      * @return list<int>
      */
@@ -239,7 +239,7 @@ class PortFilterResolver
      * 表示する GET の URL。港があればその港のページ（/ports/{slug}、方向があれば ?dir=）。
      * 港が無く条件も空なら、Cookie の条件で表示されないよう port=all を付ける。
      *
-     * @param list<array{direction: RouteDirectionEnum, departurePorts: list<Port>, arrivalPort: Port}> $boardStops
+     * @param list<array{direction: RouteDirectionEnum, departurePorts: list<Port>, arrivalPort: Port, routeIds: list<int>, boardingPlaces: array<int, array<int, string>>}> $boardStops
      */
     private function url(PortFilter $filter, array $boardStops): string
     {
@@ -256,7 +256,7 @@ class PortFilterResolver
     /**
      * 港のページの URL（/ports/{slug}、方向があれば ?dir=）。港が無い・出発港の一覧に無ければ null。
      *
-     * @param list<array{direction: RouteDirectionEnum, departurePorts: list<Port>, arrivalPort: Port}> $boardStops
+     * @param list<array{direction: RouteDirectionEnum, departurePorts: list<Port>, arrivalPort: Port, routeIds: list<int>, boardingPlaces: array<int, array<int, string>>}> $boardStops
      */
     private function portPageUrl(PortFilter $filter, array $boardStops): ?string
     {

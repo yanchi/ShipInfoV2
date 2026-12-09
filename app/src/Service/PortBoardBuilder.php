@@ -16,9 +16,9 @@ use App\View\PortBoardRow;
 /**
  * 港別ページの組み立て（data-model.md の合成ルール1〜5、FR-010・018・019・021）。
  *
- * DB には依存しない。日付 × 方向 × 出発港ごとに、2社分の departure_statuses を1行にまとめる。
+ * DB には依存しない。日付 × 区切り（方向, 終点の港）× 出発港ごとに、全社分の departure_statuses を1行にまとめる。
  *
- * 1. その (date, direction, port) の行を全社分集める
+ * 1. その (date, 区切り, port) の行を全社分集める（行の航路が区切りの routeIds に入っているもの）
  * 2. no_service 以外（status が null の運航予定を含む）の行を、それぞれ1エントリにする
  * 3. 2 が0件で、他社運航の目印（operatedByCompany）がある no_service 行があれば、その会社のエントリを作る
  *    （今日以前 → 情報なし、明日以降 → 運航予定）
@@ -31,21 +31,33 @@ class PortBoardBuilder
     public const DAYS = 4;
 
     /**
-     * @param list<array{direction: RouteDirectionEnum, departurePorts: list<Port>, arrivalPort: Port}> $boardStops
+     * @param list<array{direction: RouteDirectionEnum, departurePorts: list<Port>, arrivalPort: Port, routeIds: list<int>, boardingPlaces: array<int, array<int, string>>}> $boardStops
      * @param list<DepartureStatus> $statuses
      */
     public function build(array $boardStops, array $statuses, \DateTimeImmutable $today, int $days): PortBoard
     {
         $today = $today->setTime(0, 0);
 
+        // 航路 → 区切りのキー（区切り＝(方向, 終点の港)。specs/20-amami-kaiun-route research R7）と乗り場
+        /** @var array<int, string> $sectionOf */
+        $sectionOf = [];
+        /** @var array<int, array<int, string>> $boardingPlaces */
+        $boardingPlaces = [];
+        foreach ($boardStops as $stops) {
+            foreach ($stops['routeIds'] as $routeId) {
+                $sectionOf[$routeId] = $this->sectionKey($stops['direction'], $stops['arrivalPort']);
+            }
+            $boardingPlaces += $stops['boardingPlaces'];
+        }
+
         /** @var array<string, list<DepartureStatus>> $grouped */
         $grouped = [];
         foreach ($statuses as $status) {
-            $direction = $status->getRoute()?->getDirection();
-            if ($direction === null) {
-                continue;
+            $section = $sectionOf[(int) $status->getRoute()?->getId()] ?? null;
+            if ($section === null) {
+                continue; // 区切りに入っていない航路（direction が無い・無効など）
             }
-            $key             = $this->key($status->getDepartureDate()->format('Y-m-d'), $direction, $status->getPort()->getName());
+            $key             = $this->key($status->getDepartureDate()->format('Y-m-d'), $section, (int) $status->getPort()->getId());
             $grouped[$key][] = $status;
         }
 
@@ -54,12 +66,13 @@ class PortBoardBuilder
             $date       = $today->modify("+{$i} days");
             $directions = [];
             foreach ($boardStops as $stops) {
-                $rows = [];
+                $section = $this->sectionKey($stops['direction'], $stops['arrivalPort']);
+                $rows    = [];
                 foreach ($stops['departurePorts'] as $port) {
-                    $key    = $this->key($date->format('Y-m-d'), $stops['direction'], $port->getName());
-                    $rows[] = new PortBoardRow($port, $this->entries($grouped[$key] ?? [], $date, $today));
+                    $key    = $this->key($date->format('Y-m-d'), $section, (int) $port->getId());
+                    $rows[] = new PortBoardRow($port, $this->entries($grouped[$key] ?? [], $date, $today, $boardingPlaces));
                 }
-                $directions[] = new PortBoardDirection($stops['direction'], $stops['arrivalPort']->getName(), $rows);
+                $directions[] = new PortBoardDirection($stops['direction'], $stops['arrivalPort']->getName(), $rows, $section);
             }
             $boardDays[] = new PortBoardDay($date, $directions);
         }
@@ -68,11 +81,12 @@ class PortBoardBuilder
     }
 
     /**
-     * @param list<DepartureStatus> $statuses
+     * @param list<DepartureStatus>          $statuses
+     * @param array<int, array<int, string>> $boardingPlaces route id => 港 id => 乗り場
      *
      * @return list<PortBoardEntry>
      */
-    private function entries(array $statuses, \DateTimeImmutable $date, \DateTimeImmutable $today): array
+    private function entries(array $statuses, \DateTimeImmutable $date, \DateTimeImmutable $today, array $boardingPlaces = []): array
     {
         // ルール2: 便がある行（運航予定を含む）
         $services = array_values(array_filter(
@@ -96,6 +110,7 @@ class PortBoardBuilder
                 checkedAt: $s->getCheckedAt(),
                 companyId: $s->getRoute()->getFerryCompany()->getId(),
                 skipsPortsAfter: $s->isSkipsPortsAfter(),
+                boardingPlace: $boardingPlaces[(int) $s->getRoute()->getId()][(int) $s->getPort()->getId()] ?? null,
             ), $services);
         }
 
@@ -126,8 +141,14 @@ class PortBoardBuilder
         return [new PortBoardEntry(state: DepartureDisplayStateEnum::NoInfo)];
     }
 
-    private function key(string $date, RouteDirectionEnum $direction, string $portName): string
+    private function key(string $date, string $section, int $portId): string
     {
-        return $date . '|' . $direction->value . '|' . $portName;
+        return $date . '|' . $section . '|' . $portId;
+    }
+
+    /** 区切りのキー（{down|up}-{終点の港 id}） */
+    private function sectionKey(RouteDirectionEnum $direction, Port $arrivalPort): string
+    {
+        return $direction->value . '-' . $arrivalPort->getId();
     }
 }

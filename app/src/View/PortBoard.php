@@ -45,7 +45,7 @@ final readonly class PortBoard
                     static fn (PortBoardRow $row) => $filter->matches($direction->direction, $row->port),
                 ));
                 if ($rows !== []) {
-                    $directions[] = new PortBoardDirection($direction->direction, $direction->arrivalPortName, $rows);
+                    $directions[] = $direction->withRows($rows);
                 }
             }
             $days[] = new PortBoardDay($day->date, $directions);
@@ -75,7 +75,7 @@ final readonly class PortBoard
                     }
                 }
                 if ($rows !== []) {
-                    $directions[] = new PortBoardDirection($direction->direction, $direction->arrivalPortName, $rows);
+                    $directions[] = $direction->withRows($rows);
                 }
             }
             $days[] = new PortBoardDay($day->date, $directions);

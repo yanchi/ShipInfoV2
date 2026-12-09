@@ -40,7 +40,12 @@ class IrregularServiceCollectorTest extends TestCase
 
     private function route(int $id, FerryCompany $company, ?RouteDirectionEnum $direction, string $name = '航路'): Route
     {
-        $route = (new Route())->setFerryCompany($company)->setName($name)->setDirection($direction);
+        $route = (new Route())->setFerryCompany($company)->setName($name)->setDirection($direction)
+            ->setDestinationPort(match ($direction) {
+                RouteDirectionEnum::Down => '那覇',
+                RouteDirectionEnum::Up   => '鹿児島',
+                null                     => null,
+            });
         $this->setId($route, $id);
 
         return $route;
@@ -234,5 +239,18 @@ class IrregularServiceCollectorTest extends TestCase
         ], []);
 
         $this->assertSame(['下り（那覇行き）', '直行便'], array_map(static fn ($i) => $i->directionLabel(), $items));
+    }
+
+    /** 方向の見出しは航路の終点から作る（20-amami-kaiun-route。奄美海運の下りは平土野行き） */
+    public function testDirectionLabelUsesRouteDestination(): void
+    {
+        $down  = $this->route(13, $this->company, RouteDirectionEnum::Down)->setDestinationPort('平土野');
+        $up    = $this->route(14, $this->company, RouteDirectionEnum::Up);
+        $items = $this->collector->build([
+            $this->operation($down, '2026-10-07', OperationStatusEnum::Cancelled),
+            $this->operation($up, '2026-10-07', OperationStatusEnum::Cancelled),
+        ], []);
+
+        $this->assertSame(['下り（平土野行き）', '上り（鹿児島行き）'], array_map(static fn ($i) => $i->directionLabel(), $items));
     }
 }

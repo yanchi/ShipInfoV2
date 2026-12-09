@@ -1,0 +1,487 @@
+"""
+AmamiKaiun（奄美海運）スクレイパーのテスト（specs/20-amami-kaiun-route）。
+
+公式ページは 2026-11-24 に保存した fixture（tests/fixtures/amami/）を使う。便検索は marue のテストと同じく
+実際の検索結果ページの tbody を差し替えて作る。
+"""
+
+import re
+from contextlib import ExitStack, contextmanager
+from datetime import date, datetime
+from unittest.mock import patch
+
+import pytest
+import responses as resp_mock
+from sqlalchemy import select
+
+from scraper.db.models import (
+    DepartureStatus,
+    OperationStatusEnum,
+    Route,
+    ScraperLog,
+    ScraperStatusEnum,
+)
+from scraper.scrapers import SCRAPER_REGISTRY
+from scraper.scrapers.amami_kaiun import AmamiKaiun
+from scraper.scrapers.marue_ferry import MarueFerry
+from tests.conftest import read_fixture, setup_port_master
+from tests.test_marue_ferry import fixed_now, mock_search, search_calls, search_html
+
+NOW = datetime(2026, 11, 24, 12, 0)
+AMAMI_URL = "https://www.aline-ferry.com/amami/"
+AMAMI_DETAIL = "https://www.aline-ferry.com/status/route-amami/ferry-amami/29552/"
+KIKAI_DETAIL = "https://www.aline-ferry.com/status/route-amami/ferry-kikai/29555/"
+
+# 港コード
+KAGOSHIMA, KIKAI, NAZE, KONIYA, HETONO = "50", "75", "70", "77", "79"
+
+D1124 = "2026年11月24日"
+D1125 = "2026年11月25日"
+
+AMAMI_EXCERPT = "11/23(月)鹿児島発　下り便　　11/24(火)平土野発　上り便　　　欠航"
+KIKAI_EXCERPT = (
+    "11/24(火)鹿児島発/下り便　11/25(水)平土野発/上り便　平土野港(徳之島)条件付き運航"
+)
+
+
+@pytest.fixture(autouse=True)
+def no_sleep():
+    with patch("scraper.scrapers.marue_ferry.fetch.time.sleep") as sleep:
+        yield sleep
+
+
+@contextmanager
+def amami_now(now: datetime = NOW):
+    """marue_ferry と amami_kaiun の date.today() / datetime.now() を固定する。"""
+
+    class _Date(date):
+        @classmethod
+        def today(cls):
+            return now.date()
+
+    with ExitStack() as stack:
+        stack.enter_context(fixed_now(now))
+        stack.enter_context(patch("scraper.scrapers.amami_kaiun.date", _Date))
+        yield
+
+
+def amami(ship, dep, arr):
+    return (ship, dep, arr, "奄美海運")
+
+
+def amami_html(**ships: tuple[list[str], str]) -> str:
+    """保存した /amami/ の船ブロックのタグと抜粋を差し替える。ships は 船名=(タグの一覧, 抜粋)。"""
+    html = read_fixture("amami/amami_20261124.html")
+    for ship, (tags, excerpt) in ships.items():
+        spans = "".join(f"<span>{t}</span>" for t in tags)
+        pattern = (
+            rf'({re.escape(ship)}</div>.*?<div class="tag-list">).*?(</div>\s*'
+            rf'<div class="situation-excerpt">).*?(</div>)'
+        )
+        html, n = re.subn(
+            pattern, rf"\g<1>{spans}\g<2>{excerpt}\g<3>", html, count=1, flags=re.S
+        )
+        assert n == 1, ship
+    return html
+
+
+def mock_amami(html: str | None = None):
+    resp_mock.add(
+        resp_mock.GET, AMAMI_URL, body=html or read_fixture("amami/amami_20261124.html")
+    )
+    resp_mock.add(
+        resp_mock.GET,
+        AMAMI_DETAIL,
+        body=read_fixture("amami/ship_detail_amami_20261124.html"),
+    )
+    resp_mock.add(
+        resp_mock.GET,
+        KIKAI_DETAIL,
+        body=read_fixture("amami/ship_detail_kikai_20261124.html"),
+    )
+
+
+# 2026-11-24 の便（時刻は公式の時刻表どおり）
+# - フェリーきかい：11/24 鹿児島発の下り便（11/25 平土野着）、11/25 平土野発の上り便（11/26 鹿児島着）
+# - フェリーあまみ：11/24 平土野発の上り便（11/25 鹿児島着）
+SEARCHES = {
+    (KAGOSHIMA, HETONO, D1124): search_html(
+        [amami("フェリーきかい", "2026年11月24日 17:30", "2026年11月25日 12:20")]
+    ),
+    (KIKAI, HETONO, D1125): search_html(
+        [amami("フェリーきかい", "2026年11月25日 05:00", "2026年11月25日 12:20")]
+    ),
+    (NAZE, HETONO, D1125): search_html(
+        [amami("フェリーきかい", "2026年11月25日 07:30", "2026年11月25日 12:20")]
+    ),
+    (KONIYA, HETONO, D1125): search_html(
+        [amami("フェリーきかい", "2026年11月25日 10:00", "2026年11月25日 12:20")]
+    ),
+    (HETONO, KAGOSHIMA, D1124): search_html(
+        [amami("フェリーあまみ", "2026年11月24日 12:50", "2026年11月25日 08:30")]
+    ),
+    (KONIYA, KAGOSHIMA, D1124): search_html(
+        [amami("フェリーあまみ", "2026年11月24日 15:30", "2026年11月25日 08:30")]
+    ),
+    (NAZE, KAGOSHIMA, D1124): search_html(
+        [amami("フェリーあまみ", "2026年11月24日 18:20", "2026年11月25日 08:30")]
+    ),
+    (KIKAI, KAGOSHIMA, D1124): search_html(
+        [amami("フェリーあまみ", "2026年11月24日 21:00", "2026年11月25日 08:30")]
+    ),
+    (HETONO, KAGOSHIMA, D1125): search_html(
+        [amami("フェリーきかい", "2026年11月25日 12:50", "2026年11月26日 08:30")]
+    ),
+    (KONIYA, KAGOSHIMA, D1125): search_html(
+        [amami("フェリーきかい", "2026年11月25日 15:30", "2026年11月26日 08:30")]
+    ),
+    (NAZE, KAGOSHIMA, D1125): search_html(
+        [amami("フェリーきかい", "2026年11月25日 18:20", "2026年11月26日 08:30")]
+    ),
+    (KIKAI, KAGOSHIMA, D1125): search_html(
+        [amami("フェリーきかい", "2026年11月25日 21:00", "2026年11月26日 08:30")]
+    ),
+}
+
+
+@pytest.fixture
+def amami_with_ports(db_session, marue_ferry_company, amami_kaiun_company):
+    ports = setup_port_master(db_session, marue_ferry_company, amami_kaiun_company)
+    return amami_kaiun_company, ports
+
+
+def routes_of(db_session, company):
+    routes = (
+        db_session.execute(select(Route).where(Route.ferry_company_id == company.id))
+        .scalars()
+        .all()
+    )
+    return next(r for r in routes if r.origin_port == "鹿児島"), next(
+        r for r in routes if r.origin_port == "平土野"
+    )
+
+
+def run_amami(db_session, company_id):
+    scraper = AmamiKaiun(db_session, company_id)
+    with amami_now():
+        records = scraper.parse(scraper.fetch())
+        departures = scraper.parse_departures()
+    return scraper, records, departures
+
+
+def find(departures, route, port, d):
+    rows = [
+        r
+        for r in departures
+        if r["route_id"] == route.id
+        and r["port_id"] == port.id
+        and r["departure_date"] == d
+    ]
+    assert len(rows) == 1, rows
+    return rows[0]
+
+
+# ---------------------------------------------------------------------------
+# 抜粋の便の行（research R5）
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def scraper(db_session, amami_with_ports):
+    company, _ = amami_with_ports
+    s = AmamiKaiun(db_session, company.id)
+    s._valid_date = date(2026, 11, 24)
+    return s
+
+
+def test_parse_two_voyages_one_status(scraper):
+    voyages = scraper._parse_voyages(AMAMI_EXCERPT)
+    assert [(v.departure_date, v.direction, v.status) for v in voyages] == [
+        (date(2026, 11, 23), "下り", OperationStatusEnum.cancelled),
+        (date(2026, 11, 24), "上り", OperationStatusEnum.cancelled),
+    ]
+    assert all(v.conditional_ports == frozenset() for v in voyages)
+    assert not any(v.from_midway for v in voyages)
+
+
+def test_parse_conditional_with_port(scraper, amami_with_ports):
+    _, ports = amami_with_ports
+    voyages = scraper._parse_voyages(KIKAI_EXCERPT)
+    assert [(v.departure_date, v.direction) for v in voyages] == [
+        (date(2026, 11, 24), "下り"),
+        (date(2026, 11, 25), "上り"),
+    ]
+    for v in voyages:
+        assert v.status == OperationStatusEnum.delayed
+        assert v.conditional
+        assert v.conditional_ports == frozenset({ports["平土野"].id})
+
+
+def test_parse_status_per_voyage(scraper):
+    voyages = scraper._parse_voyages(
+        "11/24(火)鹿児島発/下り便 欠航　11/25(水)平土野発/上り便 条件付運航"
+    )
+    assert [(v.direction, v.status) for v in voyages] == [
+        ("下り", OperationStatusEnum.cancelled),
+        ("上り", OperationStatusEnum.delayed),
+    ]
+    assert voyages[1].conditional_ports == frozenset()
+
+
+def test_parse_marue_style_uses_parent(scraper):
+    voyages = scraper._parse_voyages(
+        "■11月23日(月)鹿児島新港18：00発/下り便…条件付き運航"
+    )
+    assert len(voyages) == 1
+    assert voyages[0].direction == "下り"
+    assert voyages[0].conditional_ports == frozenset()
+
+
+def test_parse_without_status_is_dropped(scraper, capture_logs):
+    assert scraper._parse_voyages("11/24(火)鹿児島発/下り便") == ()
+    assert any(e["event"] == "voyage_status_missing" for e in capture_logs)
+
+
+def test_parse_midway_voyage(scraper):
+    voyages = scraper._parse_voyages("11/25(水)名瀬発/上り便　欠航")
+    assert len(voyages) == 1
+    assert voyages[0].from_midway
+
+
+@pytest.fixture
+def capture_logs():
+    import structlog
+
+    with structlog.testing.capture_logs() as logs:
+        yield logs
+
+
+# ---------------------------------------------------------------------------
+# 港の行（contracts/scraper-records.md）
+# ---------------------------------------------------------------------------
+
+
+@resp_mock.activate
+def test_departures_match_contract(db_session, amami_with_ports):
+    company, ports = amami_with_ports
+    down, up = routes_of(db_session, company)
+    mock_search(SEARCHES)
+    mock_amami()
+
+    _, records, departures = run_amami(db_session, company.id)
+
+    d24, d25 = date(2026, 11, 24), date(2026, 11, 25)
+    # フェリーきかい 11/24 下り便：平土野は終点なので行が無く、全港 operating
+    assert find(departures, down, ports["鹿児島"], d24)["status"] == (
+        OperationStatusEnum.operating
+    )
+    for name in ("喜界", "名瀬", "古仁屋"):
+        row = find(departures, down, ports[name], d25)
+        assert row["status"] == OperationStatusEnum.operating, name
+        assert row["status_detail"] is None
+    # フェリーきかい 11/25 上り便：平土野だけ delayed
+    hetono = find(departures, up, ports["平土野"], d25)
+    assert hetono["status"] == OperationStatusEnum.delayed
+    assert hetono["status_detail"] == KIKAI_EXCERPT
+    for name in ("古仁屋", "名瀬", "喜界"):
+        row = find(departures, up, ports[name], d25)
+        assert row["status"] == OperationStatusEnum.operating, name
+        assert row["status_detail"] is None
+    # フェリーあまみ 11/24 上り便：全港 cancelled
+    for name in ("平土野", "古仁屋", "名瀬", "喜界"):
+        row = find(departures, up, ports[name], d24)
+        assert row["ship_name"] == "フェリーあまみ"
+        assert row["status"] == OperationStatusEnum.cancelled, name
+        assert row["status_detail"] == AMAMI_EXCERPT
+
+    # 航路単位：source_url は /amami/。下りは鹿児島の行と同じ operating、上りは平土野の行と同じ cancelled
+    by_route = {r["route_id"]: r for r in records}
+    assert by_route[down.id]["source_url"] == AMAMI_URL
+    assert by_route[down.id]["status"] == OperationStatusEnum.operating
+    assert by_route[up.id]["status"] == OperationStatusEnum.cancelled
+
+    # 臨時便の行は作らない
+    assert all(r["source_url"] != KIKAI_DETAIL for r in departures)
+    # 便検索の終点は平土野（下り）・鹿児島（上り）
+    calls = search_calls()
+    assert (KAGOSHIMA, HETONO, "2026年11月24日") in calls
+    assert (HETONO, KAGOSHIMA, "2026年11月24日") in calls
+    assert all(end in (HETONO, KAGOSHIMA) for _, end, _ in calls)
+
+
+@resp_mock.activate
+def test_single_line_with_port_does_not_use_tag(db_session, amami_with_ports):
+    """抜粋の行が1つ（1便だけ）でも、港の名前つきの条件付ならタグ（スケジュール変更）で全港 delayed にしない。"""
+    company, ports = amami_with_ports
+    down, up = routes_of(db_session, company)
+    mock_search(SEARCHES)
+    mock_amami(
+        amami_html(
+            **{
+                "フェリーきかい": (
+                    ["スケジュール変更", "条件付運航"],
+                    "11/24(火)鹿児島発/下り便　平土野港(徳之島)条件付き運航",
+                ),
+            }
+        )
+    )
+
+    _, _, departures = run_amami(db_session, company.id)
+
+    d24, d25 = date(2026, 11, 24), date(2026, 11, 25)
+    assert find(departures, down, ports["鹿児島"], d24)["status"] == (
+        OperationStatusEnum.operating
+    )
+    for name in ("喜界", "名瀬", "古仁屋"):
+        assert find(departures, down, ports[name], d25)["status"] == (
+            OperationStatusEnum.operating
+        )
+
+
+@resp_mock.activate
+def test_future_single_line_with_port(db_session, amami_with_ports):
+    """先の便の行が1つだけでも、港の名前つきの条件付ならその港だけ delayed。"""
+    company, ports = amami_with_ports
+    _, up = routes_of(db_session, company)
+    mock_search(SEARCHES)
+    excerpt = "11/25(水)平土野発/上り便　平土野港(徳之島)条件付き運航"
+    mock_amami(
+        amami_html(**{"フェリーきかい": (["スケジュール変更", "条件付運航"], excerpt)})
+    )
+
+    _, _, departures = run_amami(db_session, company.id)
+
+    d25 = date(2026, 11, 25)
+    hetono = find(departures, up, ports["平土野"], d25)
+    assert hetono["status"] == OperationStatusEnum.delayed
+    assert hetono["status_detail"] == excerpt
+    for name in ("古仁屋", "名瀬", "喜界"):
+        assert find(departures, up, ports[name], d25)["status"] == (
+            OperationStatusEnum.operating
+        )
+
+
+@resp_mock.activate
+def test_no_amami_voyage_is_no_service_without_operator(db_session, amami_with_ports):
+    """奄美海運の便が無く、マリックス・マルエーの行だけの日は no_service で、他社運航の目印は付けない。"""
+    company, ports = amami_with_ports
+    _, up = routes_of(db_session, company)
+    searches = dict(SEARCHES)
+    searches[(NAZE, KAGOSHIMA, D1124)] = search_html(
+        [
+            ("※下記参照", "－", "－", "マリックスライン㈱"),
+            (
+                "フェリー波之上",
+                "2026年11月24日 18:00",
+                "2026年11月25日 08:30",
+                "マルエーフェリー",
+            ),
+        ]
+    )
+    mock_search(searches)
+    mock_amami()
+
+    _, _, departures = run_amami(db_session, company.id)
+
+    row = find(departures, up, ports["名瀬"], date(2026, 11, 24))
+    assert row["ship_name"] == ""
+    assert row["status"] == OperationStatusEnum.no_service
+    assert row["operated_by_company_id"] is None
+
+
+@resp_mock.activate
+def test_ship_not_in_blocks_is_unknown(db_session, amami_with_ports, capture_logs):
+    company, ports = amami_with_ports
+    down, _ = routes_of(db_session, company)
+    searches = dict(SEARCHES)
+    searches[(KAGOSHIMA, HETONO, D1124)] = search_html(
+        [amami("フェリーしらない", "2026年11月24日 17:30", "2026年11月25日 12:20")]
+    )
+    mock_search(searches)
+    mock_amami()
+
+    _, _, departures = run_amami(db_session, company.id)
+
+    row = find(departures, down, ports["鹿児島"], date(2026, 11, 24))
+    assert row["status"] == OperationStatusEnum.unknown
+    assert any(e["event"] == "ship_not_found" for e in capture_logs)
+
+
+def test_registry():
+    assert SCRAPER_REGISTRY["AmamiKaiun"] is AmamiKaiun
+
+
+@resp_mock.activate
+def test_marue_ignores_amami_rows(db_session, amami_with_ports, marue_ferry_company):
+    """マルエーが同じ鹿児島→名瀬の検索を読んでも、奄美海運の船の行は作らない（FR-008）。"""
+    mixed = read_fixture("amami/search_mixed_20261126.html")
+    mock_search(
+        {("50", "83", "2026年11月26日"): mixed, ("70", "83", "2026年11月26日"): mixed}
+    )
+    resp_mock.add(
+        resp_mock.GET,
+        "https://www.aline-ferry.com/kagoshima/",
+        body=read_fixture("marue/kagoshima.html"),
+    )
+    resp_mock.add(
+        resp_mock.GET,
+        re.compile(r"https://www\.aline-ferry\.com/status/route-kagoshima/.*"),
+        body=read_fixture("marue/ship_detail_normal.html"),
+    )
+    scraper = MarueFerry(db_session, marue_ferry_company.id)
+    with fixed_now(datetime(2026, 11, 24, 12, 0)):
+        scraper.fetch()
+        departures = scraper.parse_departures()
+
+    ships = {r["ship_name"] for r in departures}
+    assert not ships & {"フェリーあまみ", "フェリーきかい"}
+
+
+@resp_mock.activate
+def test_amami_failure_does_not_stop_marue(
+    db_session, amami_with_ports, marue_ferry_company
+):
+    """/amami/ が取れなくても、同じ回のマルエーは行を書く（FR-010）。"""
+    company, _ = amami_with_ports
+    resp_mock.add(resp_mock.GET, AMAMI_URL, status=500)
+    resp_mock.add(
+        resp_mock.GET,
+        "https://www.aline-ferry.com/kagoshima/",
+        body=read_fixture("marue/kagoshima.html"),
+    )
+    resp_mock.add(
+        resp_mock.GET,
+        re.compile(r"https://www\.aline-ferry\.com/status/route-kagoshima/.*"),
+        body=read_fixture("marue/ship_detail_normal.html"),
+    )
+    mock_search(
+        {
+            ("50", "83", D1124): search_html(
+                [
+                    (
+                        "フェリー波之上",
+                        "2026年11月24日 18:00",
+                        "2026年11月25日 19:00",
+                        "マルエーフェリー",
+                    )
+                ]
+            )
+        }
+    )
+
+    with amami_now():
+        AmamiKaiun(db_session, company.id).run()
+        MarueFerry(db_session, marue_ferry_company.id).run()
+    db_session.commit()
+
+    logs = {
+        log.ferry_company_id: log.status
+        for log in db_session.execute(select(ScraperLog)).scalars()
+        if log.finished_at is not None
+    }
+    assert logs[company.id] == ScraperStatusEnum.failed
+    assert logs[marue_ferry_company.id] == ScraperStatusEnum.success
+    marue_rows = db_session.execute(
+        select(DepartureStatus).where(DepartureStatus.ship_name == "フェリー波之上")
+    ).scalars()
+    assert list(marue_rows)

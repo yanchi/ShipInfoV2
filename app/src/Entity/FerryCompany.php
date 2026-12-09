@@ -47,6 +47,14 @@ class FerryCompany
     #[ORM\Column(type: 'json', nullable: true)]
     private ?array $aliases = null;
 
+    /**
+     * 親会社（グループ会社の表示に使う。例: 奄美海運 → マルエーフェリー）。NULL は親なし
+     * （specs/20-amami-kaiun-route/data-model.md）
+     */
+    #[ORM\ManyToOne(targetEntity: self::class)]
+    #[ORM\JoinColumn(name: 'parent_company_id', nullable: true, onDelete: 'SET NULL')]
+    private ?FerryCompany $parentCompany = null;
+
     #[ORM\Column(type: 'datetime')]
     private ?\DateTimeInterface $createdAt = null;
 
@@ -184,5 +192,17 @@ class FerryCompany
     public function getRoutes(): Collection
     {
         return $this->routes;
+    }
+
+    public function getParentCompany(): ?FerryCompany
+    {
+        return $this->parentCompany;
+    }
+
+    public function setParentCompany(?FerryCompany $parentCompany): static
+    {
+        $this->parentCompany = $parentCompany;
+
+        return $this;
     }
 }

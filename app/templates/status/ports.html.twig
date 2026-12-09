@@ -67,7 +67,7 @@
                 {% for direction in day.directions %}
                     {%- set commonCheckedAt = direction.commonCheckedAt -%}
                     <h3 class="h6 text-muted mt-3 mb-2 d-flex flex-wrap column-gap-2">
-                        <span>{{ direction.direction.label }}</span>
+                        <span>{{ direction.label }}</span>
                         {% if commonCheckedAt %}
                             <span class="checked-at small fw-normal ms-auto">{{ commonCheckedAt|date('n/j H:i') }}時点</span>
                         {% endif %}
@@ -75,7 +75,7 @@
                     <div class="card mb-3">
                         <ul class="list-group list-group-flush">
                             {% for row in direction.rows %}
-                                <li class="list-group-item port-row" id="r-{{ day.date|date('Y-m-d') }}-{{ direction.direction.value }}-{{ row.port.id }}">
+                                <li class="list-group-item port-row" id="r-{{ day.date|date('Y-m-d') }}-{{ direction.key }}-{{ row.port.id }}">
                                     <div class="fw-bold">{{ row.port.name }}発 → {{ direction.arrivalPortName }}</div>
                                     {% for entry in row.entries %}
                                         {{ include('status/_port_entry.html.twig', {entry: entry, day: day.date, now: now, commonCheckedAt: commonCheckedAt}) }}

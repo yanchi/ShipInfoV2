@@ -95,8 +95,9 @@ ShipInfoV2/
 ## スクレイパー追加手順
 
 1. `scraper/scraper/scrapers/<company_name>.py` を作成（`BaseScraper`継承）。下り・上りの2航路を持つ会社は `TwoWayScraper` を継いで `ROUTE_ORIGINS` を決める（`_routes`・`_stops`・`_resolver` が使える。`run()` の頭でキャッシュを捨てる。複数の会社で使う始発港は `scrapers/routes.py`）。大きくなったら `scrapers/<company_name>/` のパッケージに分けてよい（例: `marue_ferry/`。import の名前と登録するクラスは変えない）
+   - 同じ公式サイト・同じ仕組みのグループ会社は、親会社のスクレイパーを継いでクラス定数（`STATUS_URL`・`OWN_COMPANY_WORD`・`OPERATED_BY_SCRAPER`・`EXTRA_VOYAGES`・`ROUTE_ORIGINS`）とその会社だけの読み取りを上書きする（例: `amami_kaiun.py` の `AmamiKaiun(MarueFerry)`。Constitution 2.2.0）
 2. `scraper/scraper/scrapers/__init__.py` の `SCRAPER_REGISTRY` に登録
-3. DBの `ferry_companies` テーブルに会社レコードを追加（`scraper_class` カラムにクラス名）
+3. DBの `ferry_companies` テーブルに会社レコードを追加（`scraper_class` カラムにクラス名）。航路・寄港地・港・港コードもマイグレーションで入れる（例: `Version20261125000000.php`）
 
 ## 重要な設計決定
 
@@ -107,6 +108,7 @@ ShipInfoV2/
 - REST APIはMVP以降のフェーズで検討
 - 本番はさくら VPS。master に push すると CI が GHCR にイメージを push し、SSH で `compose.prod.yml` を入れ替える（手順・初回設定は [deploy/README.md](deploy/README.md)）
 - サイト名・OG の文言は V1 を引き継ぎ（タイトル・説明文は 18-port-seo-pages・19-search-query-wording で検索向けにした。「運行」は説明文にだけ「運航（運行）状況」の形で出す）、`app/config/packages/twig.yaml` の globals に置く（「ShipInfo」は画面に出さない）。OG 画像は全ページ共通の `app/public/og-image.png`（元は `specs/10-og-image/og-image.html`、作り直し方は同じフォルダの quickstart.md）。GA は本番かつ `GOOGLE_ANALYTICS_ID` があるときだけ出す
+- 港ボード（トップ・港別・港のページ・会社ページ）は (方向, 終点の港) で区切る（「下り（那覇行き）」「下り（平土野行き）」「上り（鹿児島行き）」）。同じ区切りの航路の出発港は寄港順を崩さずにつなぐ（`RouteStopRepository::findBoardStops()`。specs/20-amami-kaiun-route）。港の中の乗り場は `route_stops.boarding_place`、グループ会社は `ferry_companies.parent_company_id`
 - 会社ページに出す船の名前・別名は `ferry_companies` の `ship_names`・`aliases`（JSON）。船が入れ替わったら新しいマイグレーションで直す（[specs/19-search-query-wording/quickstart.md](specs/19-search-query-wording/quickstart.md)）
 - 運航に変更がある便の通知は app コンテナの supercronic が 1・6・15 時に `app:notify-irregular-statuses` を動かす。同じ回は `notification_runs` の一意キーで 1 通まで（設定・確認は [deploy/README.md](deploy/README.md)）
 - 時刻はすべて日本時間（PHP・スクレイパー・MySQL とも）。MySQL は `docker-compose.yml`・`compose.prod.yml` の `--default-time-zone=+09:00`、CI は `.github/workflows/ci.yml` で設定している。本番（RDS など）を作るときもパラメータグループなどで `time_zone = '+09:00'` にすること（忘れると日本時間の 0:00〜9:00 に `CURDATE()` が前日になる）

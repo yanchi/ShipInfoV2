@@ -28,7 +28,7 @@ class PortAlertSummaryBuilder
                             ++$hidden;
                             continue;
                         }
-                        $alerts[] = new PortAlert($day->date, $direction->direction, $row->port, $direction->arrivalPortName, $entry);
+                        $alerts[] = new PortAlert($day->date, $direction->direction, $row->port, $direction->arrivalPortName, $entry, $direction->sectionKey);
                     }
                 }
             }

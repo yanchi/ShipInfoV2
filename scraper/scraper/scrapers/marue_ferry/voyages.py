@@ -167,11 +167,18 @@ class VoyagesMixin(MarueState):
         return result
 
     def _future_voyage_status(
-        self, ship_name: str, ships: dict[str, ShipInfo], route_id: int, row: SearchRow
+        self,
+        ship_name: str,
+        ships: dict[str, ShipInfo],
+        route_id: int,
+        port_id: int,
+        row: SearchRow,
     ) -> tuple[OperationStatusEnum | None, str | None]:
         """今の便より後の便の行：抜粋にその便の行があればその状態（全港同じ）、無ければ運航予定。
 
         港別情報は使わない（FR-004。どの便の話か書いていないことが多い）。
+        ただし行に港の名前つきの条件付（conditional_ports）があれば、その港だけ delayed・ほかは operating
+        （specs/20-amami-kaiun-route FR-014）。
         """
         ship = ships.get(ship_name)
         if ship is None or not ship.voyages or row.arrival_at is None:
@@ -182,11 +189,27 @@ class VoyagesMixin(MarueState):
         line = self._voyage_line(ship, route_id, origin_date, row.arrival_at.date())
         if line is None:
             return None, None
-        if len(ship.voyages) >= 2:
+        if len(ship.voyages) >= 2 or line.conditional_ports:
             ship = replace(ship, status=line.status)
+        line_status = self._line_port_status(ship, line.conditional_ports, port_id)
+        if line_status is not None:
+            return line_status
         if ship.status is None:
             return None, None
         return ship.status, self._ship_detail_text(ship)
+
+    def _line_port_status(
+        self, ship: ShipInfo, ports: frozenset[int], port_id: int
+    ) -> tuple[OperationStatusEnum, str | None] | None:
+        """港の名前つきの条件付の行（FR-014）：書いてある港は delayed（詳細は抜粋）、ほかの港は operating。
+
+        行が条件付でない（欠航・運休など）・港の名前が無ければ None（今まで通りの決め方）。
+        """
+        if not ports or ship.status != OperationStatusEnum.delayed:
+            return None
+        if port_id in ports:
+            return OperationStatusEnum.delayed, ship.excerpt or None
+        return OperationStatusEnum.operating, None
 
     def _current_voyage_status(
         self,
@@ -222,6 +245,9 @@ class VoyagesMixin(MarueState):
             return ship.status, recorded.worst_detail
         if ship.assumed_operating:
             return OperationStatusEnum.operating, None
+        line_status = self._line_port_status(ship, ship.line_ports, port_id)
+        if line_status is not None:
+            return line_status
         if ship.status in (
             OperationStatusEnum.cancelled,
             OperationStatusEnum.suspended,
@@ -352,13 +378,16 @@ class VoyagesMixin(MarueState):
         arrival_date = arrival_at.date() if arrival_at else origin_date
         voyage = self._voyage_line(ship, route_id, origin_date, arrival_date)
         if voyage is not None:
-            if len(ship.voyages) < 2:
+            # 行が1つだけならタグ（抜粋の文より確か）。ただし港の名前つきの条件付の行は、
+            # タグ（「スケジュール変更」など）で全港 delayed にしない（FR-014）
+            if len(ship.voyages) < 2 and not voyage.conditional_ports:
                 return ship
             return replace(
                 ship,
                 status=voyage.status,
                 conditional=voyage.conditional,
                 schedule_changed=voyage.schedule_changed,
+                line_ports=voyage.conditional_ports,
             )
 
         def warn(assumed: str) -> None:

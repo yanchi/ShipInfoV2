@@ -1,8 +1,8 @@
 <!--
 Sync Impact Report
-- Version change: 2.0.0 → 2.1.0（MINOR：ディレクトリ規約で、会社のスクレイパーをパッケージにしてよいとした）
+- Version change: 2.1.0 → 2.2.0（MINOR：ディレクトリ規約で、同じ公式サイトのグループ会社は親会社のスクレイパーを継いでよいとした）
 - Modified principles: なし
-- Modified sections: 開発ワークフロー > ディレクトリ規約（スクレイパー実装の置き場所）
+- Modified sections: 開発ワークフロー > ディレクトリ規約（スクレイパー実装）
 - Added sections: なし
 - Removed sections: なし
 - Templates:
@@ -10,12 +10,13 @@ Sync Impact Report
   - ✅ .specify/templates/spec-template.md（変更なし）
   - ✅ .specify/templates/tasks-template.md（変更なし）
 - Dependent artifacts:
-  - ✅ CLAUDE.md（スクレイパー追加手順）
-  - ✅ README.md（スクレイパー追加手順）
-  - ✅ specs/17-scraper-refactor/plan.md（Constitution Check・Complexity Tracking・Phase E）
+  - ✅ CLAUDE.md（スクレイパー追加手順・重要な設計決定）
+  - ✅ README.md（スクレイパーの追加）
   - ⚠ AGENTS.md（CLAUDE.md から作り直す。リポジトリには入っていない）
+  - ✅ specs/20-amami-kaiun-route/plan.md（Constitution Check・Complexity Tracking）
 - Follow-up TODOs: なし
-- 理由: specs/17-scraper-refactor（marue_ferry.py が 1788 行になり、役割ごとに分けるため）
+- 理由: specs/20-amami-kaiun-route（奄美海運はマルエーフェリーと同じ A"LINE のサイト・同じ HTML・同じ便検索。
+  マルエーで作り込んだ便の特定・今の便／先の便の扱いをそのまま使うため）
 -->
 
 # ShipInfoV2 Constitution
@@ -86,6 +87,10 @@ AIの暴走を防ぐため、一度に実装するスコープを明確に制限
   - 1ファイルが大きくなり役割ごとに分けるときは、`scraper/scraper/scrapers/<company_name>/` のパッケージにしてよい。
     import の名前（`scraper.scrapers.<company_name>`）と `SCRAPER_REGISTRY` に登録するクラスは変えないこと。
     パッケージの中も、その会社のコードだけを置く（会社をまたいで使うものは `BaseScraper` か `scraper/scraper/utils/`）
+  - 同じ公式サイト・同じ仕組みで運航情報を出すグループ会社（例：マルエーフェリーと奄美海運）は、親会社のスクレイパークラスを継いで、
+    URL・会社名などのクラス定数と、その会社だけの読み取りを上書きしてよい（例：`scraper/scraper/scrapers/amami_kaiun.py` の `AmamiKaiun(MarueFerry)`）。
+    子のクラスは自分のファイル（`scraper/scraper/scrapers/<company_name>.py`）に置き、親のパッケージの中には置かない。
+    親を変えるときは、子の会社のテストも通すこと
 - Symfony Entityは `app/src/Entity/`
 - APIリソース設定はEntityのAttributeで管理（YAMLファイル不使用）
 
@@ -95,4 +100,4 @@ AIの暴走を防ぐため、一度に実装するスコープを明確に制限
 変更には明文化された理由が必要。
 技術的負債は即日解消することを原則とする。
 
-**Version**: 2.1.0 | **Ratified**: 2026-03-07 | **Last Amended**: 2026-11-02
+**Version**: 2.2.0 | **Ratified**: 2026-03-07 | **Last Amended**: 2026-11-24

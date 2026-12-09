@@ -8,7 +8,7 @@
 港別（parse_departures）:
     検索結果ごとに行を作る
     - 0件 → no_service
-    - 他社運航 → no_service + operated_by_company_id（マリックスライン）
+    - 他社運航 → no_service + operated_by_company_id（OPERATED_BY_SCRAPER の会社＝マリックスライン。その行があるときだけ）
     - マルエーの船 → 便を (船名, 航路, 下船日時) で特定し、船ごとに「まだ着いていない一番早い便」（今の便）の行に
       船ステータス（＋港別情報）を入れる。それより後の便は、抜粋にその便の行があればその状態を全港に入れ
       （港別情報は使わない）、無ければ status=None（運航予定）
@@ -24,11 +24,10 @@ from scraper.db.models import (
 )
 from scraper.scrapers.marue_ferry.common import (
     SEARCH_URL,
-    KAGOSHIMA_URL,
     SEVERITY,
     ShipInfo,
 )
-from scraper.scrapers.marue_ferry.state import MarueState
+from scraper.scrapers.marue_ferry.state import OPERATED_BY_WORDS, MarueState
 from scraper.utils.port_notice import (
     PortNotice,
 )
@@ -81,7 +80,7 @@ class StatusesMixin(MarueState):
         if rows is None:
             # 検索に失敗 → 今までの安全側の挙動（船ステータスのうち一番重いもの）
             self._log.warning("origin_search_unavailable", route_id=route.id)
-            return (*self._worst_ship_status(ships), KAGOSHIMA_URL)
+            return (*self._worst_ship_status(ships), self.STATUS_URL)
 
         marue_rows = [r for r in rows if not r.is_other_company]
         if not marue_rows:
@@ -93,7 +92,7 @@ class StatusesMixin(MarueState):
             self._log.warning(
                 "ship_not_found", ship=marue_rows[0].ship_name, route_id=route.id
             )
-            return OperationStatusEnum.unknown, None, KAGOSHIMA_URL
+            return OperationStatusEnum.unknown, None, self.STATUS_URL
         original = ship
         ship = self._for_voyage(ship, route.id, valid_date, marue_rows[0].arrival_at)
         if ship.tag_over_recorded:
@@ -102,8 +101,12 @@ class StatusesMixin(MarueState):
             recorded = self._recorded_voyage(
                 ship.name, route.id, marue_rows[0].arrival_at
             )
-            return ship.status, recorded.worst_detail, KAGOSHIMA_URL
-        return ship.status, self._ship_detail_text(ship), KAGOSHIMA_URL
+            return ship.status, recorded.worst_detail, self.STATUS_URL
+        # 港の名前つきの条件付の行（FR-014）は、始発港の行と同じ状態にする（ほかの港の話なら通常運航）
+        line_status = self._line_port_status(ship, ship.line_ports, stops[0].port_id)
+        if line_status is not None:
+            return (*line_status, self.STATUS_URL)
+        return ship.status, self._ship_detail_text(ship), self.STATUS_URL
 
     def _worst_ship_status(
         self, ships: dict[str, ShipInfo]
@@ -126,7 +129,7 @@ class StatusesMixin(MarueState):
         if not searches:
             return []
         ships = getattr(self, "_ships", {})
-        marix_id = self._marix_company_id()
+        operator_id = self._operated_by_company_id()
         now = datetime.now()
         self._parse_now = (
             now  # 臨時便の削除（_upsert_departures）も同じ「今」で判断する
@@ -172,7 +175,21 @@ class StatusesMixin(MarueState):
                 if skipped is not None:
                     records.append(self._skipped_record(base, *skipped))
                     continue
-                other = next((r for r in rows if r.is_other_company), None)
+                # 他社運航の目印は、OPERATED_BY_SCRAPER の会社（マリックス）の行があるときだけ。
+                # 検索結果の並び順によらない（奄美海運の行が先に来ることがある。20-amami-kaiun-route R4）
+                word = OPERATED_BY_WORDS.get(self.OPERATED_BY_SCRAPER or "")
+                operator_row = (
+                    next(
+                        (
+                            r
+                            for r in rows
+                            if r.is_other_company and word in r.company_name
+                        ),
+                        None,
+                    )
+                    if word
+                    else None
+                )
                 records.append(
                     {
                         **base,
@@ -182,9 +199,7 @@ class StatusesMixin(MarueState):
                         "scheduled_departure_at": None,
                         "scheduled_arrival_at": None,
                         "operated_by_company_id": (
-                            marix_id
-                            if other is not None and "マリックス" in other.company_name
-                            else None
+                            operator_id if operator_row is not None else None
                         ),
                     }
                 )
@@ -221,7 +236,7 @@ class StatusesMixin(MarueState):
                     )
                 else:
                     status, detail = self._future_voyage_status(
-                        row.ship_name, ships, route_id, row
+                        row.ship_name, ships, route_id, port_id, row
                     )
                 records.append(
                     {
