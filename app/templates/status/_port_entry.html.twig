@@ -1,6 +1,7 @@
 {#
     便の1件分（港別・トップ・会社別で共通）。1段目に出港時刻とステータス、2段目に補足（FR-005・research R14）
     2段目は 船名／会社名・乗り場（route_stops.boarding_place があるとき）・着時刻・確認時刻
+    出港時刻がまだ発表されていない他社運航の便（entry.timePending）は、時刻の代わりに発表待ちの一言を出す（21-operator-time-note）
 
     引数:
       entry:           App\View\PortBoardEntry
@@ -21,6 +22,8 @@
     <div class="d-flex flex-wrap align-items-center gap-2">
         {% if entry.departureAt %}
             <span class="fw-bold">{{ entry.departureAt|date('H:i') }}発</span>
+        {% elseif entry.timePending %}
+            <span class="time-pending small text-muted">時刻は{{ entry.companyName }}の発表後（前日ごろ）</span>
         {% endif %}
         <span class="{{ entry.isAlert ? 'fw-bold' }}">{{ include('status/_status_badge.html.twig', {state: entry.state.value == 'status' ? null : entry.state, status: entry.status}) }}</span>
         {% if departed %}

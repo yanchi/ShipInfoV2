@@ -950,6 +950,42 @@ class StatusControllerTest extends WebTestCase
         $this->assertCount(0, $row->filter('.status-badge--operating'));
     }
 
+    /**
+     * 他社運航の目印だけがある明日以降の行は、時刻の代わりに発表待ちの一言を出す（21-operator-time-note FR-001・FR-002）。
+     * 今日の同じ形の行（情報なし）と、時刻のある運航予定の行には出さない（FR-003）。
+     */
+    public function testPortsShowsTimePendingNoteForOperatedByRow(): void
+    {
+        $this->createPortBoardData();
+        $this->addOperatedByRow('名瀬', 2);
+        $this->addOperatedByRow('鹿児島', 0);
+
+        $crawler = $this->client->request('GET', '/ports');
+
+        $row = $this->findPortRow($crawler, 2, '名瀬');
+        $this->assertSame('時刻は港別テスト運航会社の発表後（前日ごろ）', trim($row->filter('.time-pending')->text()));
+        $this->assertCount(1, $row->filter('.status-badge--scheduled'));
+        $this->assertDoesNotMatchRegularExpression('/\d{2}:\d{2}発/', $row->text());
+
+        $today = $this->findPortRow($crawler, 0, '鹿児島');
+        $this->assertStringContainsString('港別テスト運航会社', $today->text());
+        $this->assertCount(0, $today->filter('.time-pending'));
+        $this->assertCount(0, $this->findPortRow($crawler, 3, '名瀬')->filter('.time-pending'));
+    }
+
+    /** 会社ページは全港のボードを運航会社で絞るので、運航会社のページにも同じ一言が出る（21-operator-time-note FR-001） */
+    public function testCompanyShowsTimePendingNoteForOperatedByRow(): void
+    {
+        $this->createPortBoardData();
+        $this->addOperatedByRow('名瀬', 2);
+
+        $crawler = $this->client->request('GET', '/company/' . $this->companyId('港別テスト運航会社'));
+
+        $notes = $crawler->filter('.time-pending');
+        $this->assertCount(1, $notes);
+        $this->assertSame('時刻は港別テスト運航会社の発表後（前日ごろ）', trim($notes->text()));
+    }
+
     /** 方向内の確認時刻が全部同じ分なら、方向の見出しに1回だけ出して、行には出さない（FR-006） */
     public function testPortsShowsCheckedAt(): void
     {
@@ -1805,6 +1841,25 @@ class StatusControllerTest extends WebTestCase
             ->setParameter('date', (new \DateTime('today'))->modify("+{$daysAhead} days"))
             ->setParameter('ship', '港別テスト丸')
             ->execute();
+    }
+
+    /**
+     * createPortBoardData() の非運航会社に、$daysAhead 日後の $portName 発の no_service の行を、運航会社の他社運航の目印つきで置く
+     * （マルエーの便検索にマリックスの便だけが出ている日。行が既にあれば目印だけ付ける）。
+     */
+    private function addOperatedByRow(string $portName, int $daysAhead): void
+    {
+        $em       = $this->entityManager();
+        $route    = $em->getRepository(Route::class)->findOneBy(['name' => '港別テスト非運航会社 下り']);
+        $port     = $em->getRepository(Port::class)->findOneBy(['name' => $portName]);
+        $operator = $em->getRepository(FerryCompany::class)->findOneBy(['name' => '港別テスト運航会社']);
+        $date     = (new \DateTime('today'))->modify("+{$daysAhead} days");
+
+        $row = $em->getRepository(DepartureStatus::class)->findOneBy(['route' => $route, 'port' => $port, 'departureDate' => $date])
+            ?? $this->makeDeparture($route, $port, $date, '', OperationStatusEnum::NoService, null);
+        $em->persist($row->setOperatedByCompany($operator));
+        $em->flush();
+        $em->clear();
     }
 
     /** createPortBoardData() が作った運航会社の、$daysAhead 日後の港別の行を消す（途中の港の行を無くして始発港だけにする）。 */

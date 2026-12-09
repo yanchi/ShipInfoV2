@@ -13,7 +13,7 @@
 
 ## Phase 2: Foundational
 
-- [ ] T001 `PortBoardEntry` に `public bool $timePending = false` を最後の引数として足し、クラスの doc コメントに意味を書く（他社運航の目印だけから作った明日以降の運航予定で、時刻がまだ発表されていない。21-operator-time-note）in app/src/View/PortBoardEntry.php
+- [X] T001 `PortBoardEntry` に `public bool $timePending = false` を最後の引数として足し、クラスの doc コメントに意味を書く（他社運航の目印だけから作った明日以降の運航予定で、時刻がまだ発表されていない。21-operator-time-note）in app/src/View/PortBoardEntry.php
 
 ## Phase 3: User Story 1 - 時刻がまだ出ていない理由が分かる (Priority: P1) 🎯 MVP
 
@@ -23,14 +23,14 @@
 
 ### Tests for User Story 1
 
-- [ ] T002 [P] [US1] `testOperatedByOtherCompanyFutureIsScheduled` に `assertTrue($entries[0]->timePending)` を足し、`testOperatedByOtherCompanyTodayIsNoInfo`・`testOperatedByIsIgnoredWhenOperatorRowExists` ・`testInactiveOperatorIsTreatedAsNoService`（便なし）と便がある行（ルール2）のテストに `assertFalse(...->timePending)` を足す in app/tests/Service/PortBoardBuilderTest.php
-- [ ] T003 [P] [US1] 港のページのテストを足す：(a) 明日以降の日に他社運航の目印だけがある行に `.time-pending` が1つあり、文言が「時刻は〈運航会社名〉の発表後（前日ごろ）」で、「発」の時刻が無い (b) 今日の同じ形の行と、時刻のある運航予定の行には `.time-pending` が無い (c) 運航会社の会社ページにも (a) の行が `.time-pending` つきで出る（会社ページは全港のボードを `forCompany()` で絞るので、ルール3の行は運航会社のページに出る）。データは既存の `createPortBoardData()` などに合わせ、他社運航の目印（`operatedByCompany` を付けた no_service の行）を作れなければ、それを作るヘルパーを足す in app/tests/Controller/StatusControllerTest.php
+- [X] T002 [P] [US1] `testOperatedByOtherCompanyFutureIsScheduled` に `assertTrue($entries[0]->timePending)` を足し、`testOperatedByOtherCompanyTodayIsNoInfo`・`testOperatedByIsIgnoredWhenOperatorRowExists` ・`testInactiveOperatorIsTreatedAsNoService`（便なし）と便がある行（ルール2）のテストに `assertFalse(...->timePending)` を足す in app/tests/Service/PortBoardBuilderTest.php
+- [X] T003 [P] [US1] 港のページのテストを足す：(a) 明日以降の日に他社運航の目印だけがある行に `.time-pending` が1つあり、文言が「時刻は〈運航会社名〉の発表後（前日ごろ）」で、「発」の時刻が無い (b) 今日の同じ形の行と、時刻のある運航予定の行には `.time-pending` が無い (c) 運航会社の会社ページにも (a) の行が `.time-pending` つきで出る（会社ページは全港のボードを `forCompany()` で絞るので、ルール3の行は運航会社のページに出る）。データは既存の `createPortBoardData()` などに合わせ、他社運航の目印（`operatedByCompany` を付けた no_service の行）を作れなければ、それを作るヘルパーを足す in app/tests/Controller/StatusControllerTest.php
 
 ### Implementation for User Story 1
 
-- [ ] T004 [US1] ルール3で、`$date > $today`（運航予定）のときだけ `timePending: true` を渡す。合成ルールの doc コメントにも一行足す in app/src/Service/PortBoardBuilder.php
-- [ ] T005 [US1] 1段目の出港時刻の `if` に `elseif entry.timePending` を足し、`<span class="time-pending small text-muted">時刻は{{ entry.companyName }}の発表後（前日ごろ）</span>` を出す。ファイル頭のコメントにも足す in app/templates/status/_port_entry.html.twig
-- [ ] T006 [US1] `make test-php` で T002・T003 が通ることを確かめる
+- [X] T004 [US1] ルール3で、`$date > $today`（運航予定）のときだけ `timePending: true` を渡す。合成ルールの doc コメントにも一行足す in app/src/Service/PortBoardBuilder.php
+- [X] T005 [US1] 1段目の出港時刻の `if` に `elseif entry.timePending` を足し、`<span class="time-pending small text-muted">時刻は{{ entry.companyName }}の発表後（前日ごろ）</span>` を出す。ファイル頭のコメントにも足す in app/templates/status/_port_entry.html.twig
+- [X] T006 [US1] `make test-php` で T002・T003 が通ることを確かめる
 
 **Checkpoint**: US1 だけで本機能は完成
 
