@@ -36,10 +36,10 @@
 
 ## Phase 4: Polish & Cross-Cutting Concerns
 
-- [ ] T007 [P] 4-departure-port-status の合成ルール3の説明に、明日以降の行には「時刻は〈会社名〉の発表後（前日ごろ）」を出すことを追記する（specs/21-operator-time-note を参照）in specs/4-departure-port-status/data-model.md
-- [ ] T008 [P] 20 の T047 の「375px 幅はブラウザで未確認」を、2026-12-09 に本番をスマホで確認済みに直す in specs/20-amami-kaiun-route/tasks.md
-- [ ] T009 `make cs-php`・`make phpstan`・`make lint-php`・`make test-php` をすべて通す
-- [ ] T010 quickstart.md の「画面で確かめる（ローカル）」を実行し、375px で一言が折り返してはみ出さないことを見る
+- [X] T007 [P] 4-departure-port-status の合成ルール3の説明に、明日以降の行には「時刻は〈会社名〉の発表後（前日ごろ）」を出すことを追記する（specs/21-operator-time-note を参照）in specs/4-departure-port-status/data-model.md
+- [X] T008 [P] 20 の T047 の「375px 幅はブラウザで未確認」を、2026-12-09 に本番をスマホで確認済みに直す in specs/20-amami-kaiun-route/tasks.md
+- [X] T009 `make cs-php`・`make phpstan`・`make lint-php`・`make test-php` をすべて通す
+- [X] T010 quickstart.md の「画面で確かめる（ローカル）」を実行し、375px で一言が折り返してはみ出さないことを見る（2026-12-09 実施。ローカルの名瀬の 12/11 下り（那覇行き）に一言が出ることを確認。375px はヘッドレス Chrome が最小幅より狭く描けず未確認。本番に出したあとスマホで見る）
 
 ## Dependencies & Execution Order
 

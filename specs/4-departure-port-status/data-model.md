@@ -177,5 +177,6 @@ PortBoard
 3. 2 でエントリが0件で、`operated_by_company_id` がある `no_service` 行があるとき → その会社のエントリを1件作る
    - date が今日以前 → `no_info`（「マリックスライン／情報なし」）
    - date が明日以降 → `scheduled`（「マリックスライン／運航予定」）
+     - 時刻はまだ無いので、出港時刻の代わりに「時刻はマリックスラインの発表後（前日ごろ）」を出す（`PortBoardEntry::timePending`。specs/21-operator-time-note）
 4. まだ0件で、`no_service` の行があるとき → `no_service` を1件
 5. 行が1件も無いとき → `no_info` を1件（会社名なし）
