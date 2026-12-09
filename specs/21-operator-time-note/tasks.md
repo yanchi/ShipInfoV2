@@ -36,7 +36,7 @@
 
 ## Phase 4: Polish & Cross-Cutting Concerns
 
-- [ ] T007 [P] 4-departure-port-status の合成ルール3の説明（data-model.md など、ルール3を書いている spec）に、明日以降の行には「時刻は〈会社名〉の発表後（前日ごろ）」を出すことを追記する（specs/21-operator-time-note を参照）in specs/4-departure-port-status/
+- [ ] T007 [P] 4-departure-port-status の合成ルール3の説明に、明日以降の行には「時刻は〈会社名〉の発表後（前日ごろ）」を出すことを追記する（specs/21-operator-time-note を参照）in specs/4-departure-port-status/data-model.md
 - [ ] T008 [P] 20 の T047 の「375px 幅はブラウザで未確認」を、2026-12-09 に本番をスマホで確認済みに直す in specs/20-amami-kaiun-route/tasks.md
 - [ ] T009 `make cs-php`・`make phpstan`・`make lint-php`・`make test-php` をすべて通す
 - [ ] T010 quickstart.md の「画面で確かめる（ローカル）」を実行し、375px で一言が折り返してはみ出さないことを見る
