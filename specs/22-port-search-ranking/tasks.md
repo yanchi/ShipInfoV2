@@ -62,13 +62,13 @@
 **Goal**: 港の一覧・港のページ・会社ページに画面のパンくずと BreadcrumbList、トップに WebSite の JSON-LD（FR-013〜FR-020）
 **Independent Test**: contracts/structured-data.md の表のとおりに `application/ld+json` が出て、画面のパンくずと一致し、404 には無い
 
-- [ ] T022 [P] [US3] app/src/View/Breadcrumb.php（新規）：`final readonly class Breadcrumb`。`string $name`・`string $url`・`bool $current`
-- [ ] T023 [US3] app/src/Controller/StatusController.php：パンくずを作る private メソッド（`breadcrumbs(array $items): list<Breadcrumb>` など。URL は `generateUrl(..., UrlGeneratorInterface::ABSOLUTE_URL)`）を足し、`/ports` は「ホーム › 港別」、港のページは「ホーム › 港別 › <displayName>」（最後の URL は港のページ。`dir` などのクエリは付けない）、会社ページは「ホーム › <会社名>」を `breadcrumbs` として渡す。トップと 404 には渡さない
-- [ ] T024 [P] [US3] app/templates/_breadcrumbs.html.twig（新規）：contracts/port-page.md の `nav.breadcrumbs`。`current` の段はリンクにせず `aria-current="page"`。2 段目以降の前に「› 」
-- [ ] T025 [US3] app/templates/base.html.twig：(1) `<link rel="canonical">` のあとに、`breadcrumbs` が定義されていて空でなければ BreadcrumbList の `<script type="application/ld+json">` を出す（`json_encode` のフラグは contracts/structured-data.md。`position` は 1 から）、(2) その下に `{% block structured_data %}{% endblock %}`、(3) `site_freshness` ブロックのあと・`body` ブロックの前で `breadcrumbs` があれば `_breadcrumbs.html.twig` を include
-- [ ] T026 [US3] app/templates/status/index.html.twig：`structured_data` ブロックで WebSite の JSON-LD（`name` は `site_name`、`alternateName` は `og_site_name`、`url` は `url('app_status_index')`）を `json_encode` で出す
-- [ ] T027 [US3] app/tests/Controller/StatusControllerTest.php：`<script type="application/ld+json">` を全部取り出して `json_decode` するヘルパーを足し、(1) `/ports`・港のページ（`?dir=up` つきも）・会社ページの BreadcrumbList の `name`・`item` が画面の `nav.breadcrumbs` の文字・リンクと一致し、最後の `item` が canonical と同じ、(2) トップは WebSite だけで BreadcrumbList と `nav.breadcrumbs` が無い、(3) `/ports/xxx` の 404 に `application/ld+json` が無い、(4) 会社名に `</script>&` を入れても JSON が壊れず（`json_decode` できる）、`</script>` がそのまま出ない、を確かめる
-- [ ] T028 [US3] `make test-php`・`make phpstan`・`make cs-php`・`make lint-php` を通してコミット
+- [X] T022 [P] [US3] app/src/View/Breadcrumb.php（新規）：`final readonly class Breadcrumb`。`string $name`・`string $url`・`bool $current`
+- [X] T023 [US3] app/src/Controller/StatusController.php：パンくずを作る private メソッド（`breadcrumbs(array $items): list<Breadcrumb>` など。URL は `generateUrl(..., UrlGeneratorInterface::ABSOLUTE_URL)`）を足し、`/ports` は「ホーム › 港別」、港のページは「ホーム › 港別 › <displayName>」（最後の URL は港のページ。`dir` などのクエリは付けない）、会社ページは「ホーム › <会社名>」を `breadcrumbs` として渡す。トップと 404 には渡さない
+- [X] T024 [P] [US3] app/templates/_breadcrumbs.html.twig（新規）：contracts/port-page.md の `nav.breadcrumbs`。`current` の段はリンクにせず `aria-current="page"`。2 段目以降の前に「› 」
+- [X] T025 [US3] app/templates/base.html.twig：(1) `<link rel="canonical">` のあとに、`breadcrumbs` が定義されていて空でなければ BreadcrumbList の `<script type="application/ld+json">` を出す（`json_encode` のフラグは contracts/structured-data.md。`position` は 1 から）、(2) その下に `{% block structured_data %}{% endblock %}`、(3) `site_freshness` ブロックのあと・`body` ブロックの前で `breadcrumbs` があれば `_breadcrumbs.html.twig` を include
+- [X] T026 [US3] app/templates/status/index.html.twig：`structured_data` ブロックで WebSite の JSON-LD（`name` は `site_name`、`alternateName` は `og_site_name`、`url` は `url('app_status_index')`）を `json_encode` で出す
+- [X] T027 [US3] app/tests/Controller/StatusControllerTest.php：`<script type="application/ld+json">` を全部取り出して `json_decode` するヘルパーを足し、(1) `/ports`・港のページ（`?dir=up` つきも）・会社ページの BreadcrumbList の `name`・`item` が画面の `nav.breadcrumbs` の文字・リンクと一致し、最後の `item` が canonical と同じ、(2) トップは WebSite だけで BreadcrumbList と `nav.breadcrumbs` が無い、(3) `/ports/xxx` の 404 に `application/ld+json` が無い、(4) 会社名に `</script>&` を入れても JSON が壊れず（`json_decode` できる）、`</script>` がそのまま出ない、を確かめる
+- [X] T028 [US3] `make test-php`・`make phpstan`・`make cs-php`・`make lint-php` を通してコミット
 
 **Checkpoint**: すべてのページの構造化データがそろう
 

@@ -8,6 +8,16 @@
         <title>{% block full_title %}{% block title %}{% endblock %}{{ title_suffix }}{% endblock %}</title>
         <meta name="description" content="{% block description %}鹿児島〜奄美・沖縄を結ぶマルエーフェリー・マリックスラインの今日・明日の運航状況。欠航・遅延を毎時更新でリアルタイムにお知らせします。{% endblock %}">
         <link rel="canonical" href="{{ canonical_url }}">
+        {#- 構造化データ（specs/22-port-search-ranking contracts/structured-data.md）。JSON は手で書かず json_encode で作る（</script>・& が入っても壊れない） -#}
+        {%- set json_ld_flags = constant('JSON_UNESCAPED_UNICODE') b-or constant('JSON_UNESCAPED_SLASHES') b-or constant('JSON_HEX_TAG') b-or constant('JSON_HEX_AMP') -%}
+        {%- if breadcrumbs is defined and breadcrumbs is not empty %}
+            {%- set crumb_items = [] -%}
+            {%- for crumb in breadcrumbs -%}
+                {%- set crumb_items = crumb_items|merge([{'@type': 'ListItem', position: loop.index, name: crumb.name, item: crumb.url}]) -%}
+            {%- endfor %}
+        <script type="application/ld+json">{{ {'@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: crumb_items}|json_encode(json_ld_flags)|raw }}</script>
+        {%- endif %}
+        {% block structured_data %}{% endblock %}
         <meta property="og:title" content="{{ block('full_title')|trim|raw }}">
         <meta property="og:description" content="{{ block('description')|trim|raw }}">
         <meta property="og:url" content="{{ canonical_url }}">
@@ -74,6 +84,10 @@
             </div>
         {% endif %}
         {% endblock %}
+
+        {% if breadcrumbs is defined and breadcrumbs is not empty %}
+            {{ include('_breadcrumbs.html.twig', {breadcrumbs: breadcrumbs}) }}
+        {% endif %}
 
         {% block body %}{% endblock %}
         <footer class="site-footer"><p class="mb-0">{{ copyright }}</p></footer>

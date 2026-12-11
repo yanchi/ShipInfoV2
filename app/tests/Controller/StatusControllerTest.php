@@ -704,6 +704,77 @@ class StatusControllerTest extends WebTestCase
         $this->assertSame('/ports/naze', $kagoshima->filter('ul.port-neighbors a')->attr('href'));
     }
 
+    /** 港の一覧・港のページ・会社ページのパンくず。画面と BreadcrumbList が同じ並び・文字・URL（specs/22-port-search-ranking FR-013〜FR-015） */
+    public function testBreadcrumbsMatchStructuredData(): void
+    {
+        $this->createPortBoardData();
+        $id = $this->companyId('港別テスト運航会社');
+        foreach ([
+            '/ports'             => [['ホーム', '/'], ['港別', '/ports']],
+            '/ports/naze'        => [['ホーム', '/'], ['港別', '/ports'], ['奄美大島（名瀬港）', '/ports/naze']],
+            '/ports/naze?dir=up' => [['ホーム', '/'], ['港別', '/ports'], ['奄美大島（名瀬港）', '/ports/naze']],
+            "/company/{$id}"     => [['ホーム', '/'], ['港別テスト運航会社', "/company/{$id}"]],
+        ] as $url => $expected) {
+            $crawler = $this->client->request('GET', $url);
+            $this->assertResponseIsSuccessful($url);
+            $base = 'http://localhost';
+
+            $lists = array_values(array_filter($this->jsonLd(), static fn (array $d) => ($d['@type'] ?? null) === 'BreadcrumbList'));
+            $this->assertCount(1, $lists, $url);
+            $items = $lists[0]['itemListElement'];
+            $this->assertSame(
+                array_map(static fn (array $e, int $i) => ['@type' => 'ListItem', 'position' => $i + 1, 'name' => $e[0], 'item' => $base . $e[1]], $expected, array_keys($expected)),
+                $items,
+                $url,
+            );
+            $this->assertSame($crawler->filter('link[rel="canonical"]')->attr('href'), end($items)['item'], $url);
+
+            // 画面のパンくず：最後の段はリンクにしない。前の段は同じ URL へのリンク
+            $lis = $crawler->filter('nav.breadcrumbs li');
+            $this->assertCount(\count($expected), $lis, $url);
+            foreach ($expected as $i => [$name, $path]) {
+                $li = $lis->eq($i);
+                $this->assertSame(($i === 0 ? '' : '› ') . $name, trim($li->text()), $url);
+                if ($i === \count($expected) - 1) {
+                    $this->assertSame('page', $li->attr('aria-current'), $url);
+                    $this->assertCount(0, $li->filter('a'), $url);
+                } else {
+                    $this->assertSame($base . $path, $li->filter('a')->attr('href'), $url);
+                }
+            }
+        }
+    }
+
+    /** トップは WebSite だけ（パンくずは出さない）。名前はヘッダーのサイト名、別名は og:site_name（FR-016・FR-017） */
+    public function testTopHasWebSiteStructuredData(): void
+    {
+        $crawler = $this->client->request('GET', '/');
+
+        $this->assertResponseIsSuccessful();
+        $this->assertSame([[
+            '@context'      => 'https://schema.org',
+            '@type'         => 'WebSite',
+            'name'          => '鹿児島〜沖縄・奄美大島 フェリー運航情報',
+            'alternateName' => (string) $crawler->filter('meta[property="og:site_name"]')->attr('content'),
+            'url'           => 'http://localhost/',
+        ]], $this->jsonLd());
+        $this->assertCount(0, $crawler->filter('nav.breadcrumbs'));
+    }
+
+    /** 会社名に </script> や & が入っても JSON-LD が壊れない */
+    public function testStructuredDataEscapesScriptTag(): void
+    {
+        $id = $this->persistCompany((new FerryCompany())->setName('テスト</script>&社')->setActive(true));
+
+        $this->client->request('GET', "/company/{$id}");
+
+        $this->assertResponseIsSuccessful();
+        $html = (string) $this->client->getResponse()->getContent();
+        $this->assertStringNotContainsString('テスト</script>', $html);
+        $lists = array_values(array_filter($this->jsonLd(), static fn (array $d) => ($d['@type'] ?? null) === 'BreadcrumbList'));
+        $this->assertSame('テスト</script>&社', $lists[0]['itemListElement'][1]['name']);
+    }
+
     /** 全港（/ports）には案内文を出さない */
     public function testNoPortGuideOnAllPorts(): void
     {
@@ -2161,6 +2232,19 @@ class StatusControllerTest extends WebTestCase
         $em->clear();
 
         return $companyId;
+    }
+
+    /**
+     * 直前のレスポンスの <script type="application/ld+json"> をすべて json_decode して返す。
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function jsonLd(): array
+    {
+        $html = (string) $this->client->getResponse()->getContent();
+        preg_match_all('#<script type="application/ld\+json">(.*?)</script>#s', $html, $m);
+
+        return array_map(static fn (string $json) => json_decode($json, true, 512, \JSON_THROW_ON_ERROR), $m[1]);
     }
 
     private function entityManager(): EntityManagerInterface
