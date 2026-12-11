@@ -149,15 +149,20 @@ class PortGuideBuilderTest extends TestCase
         ], $this->neighborSummary($this->build('名瀬')));
     }
 
-    /** 始発・終点の側は null */
+    /** 始発の航路は次だけ。終点の航路（鹿児島の上り）は出さない */
     public function testNeighborsKagoshima(): void
     {
         $this->assertSame([
             ['down', null, '名瀬'],
             ['down', null, '喜界'],
-            ['up', '名瀬', null],
-            ['up', '喜界', null],
         ], $this->neighborSummary($this->build('鹿児島')));
+    }
+
+    /** 下りの終点（那覇・平土野）は下りを出さず、上りの次だけ */
+    public function testNeighborsDownTerminals(): void
+    {
+        $this->assertSame([['up', null, '本部']], $this->neighborSummary($this->build('那覇')));
+        $this->assertSame([['up', null, '古仁屋']], $this->neighborSummary($this->build('平土野')));
     }
 
     /** 出発港の一覧に無い港は HasPage が false */
