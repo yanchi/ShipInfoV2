@@ -154,7 +154,8 @@ class PortGuideBuilder
     }
 
     /**
-     * 航路ごとのひとつ前・ひとつ先の港。同じ (方向, 前, 次) は 1 つに、並びは 下り → 上り、同じ方向は route id の順（research R7）。
+     * 航路ごとのひとつ前・ひとつ先の港。その港が終点の航路は出さない（始発なら次だけ）。
+     * 同じ (方向, 前, 次) は 1 つに、並びは 下り → 上り、同じ方向は route id の順（research R7）。
      *
      * @param list<ActiveRoute> $routes
      * @param list<Port>        $departurePorts
@@ -171,7 +172,11 @@ class PortGuideBuilder
                 if ($route->direction !== $direction) {
                     continue;
                 }
-                $i        = (int) self::indexOf($route, $portId);
+                $i = (int) self::indexOf($route, $portId);
+                // 終点の航路は出さない（その港からその方向には出ないので、着く側の前の港だけを出すと紛らわしい）
+                if ($i === \count($route->ports) - 1) {
+                    continue;
+                }
                 $previous = $route->ports[$i - 1] ?? null;
                 $next     = $route->ports[$i + 1] ?? null;
                 // 前と次が同じ港になるデータでも 1 回だけ（spec の Edge Cases）

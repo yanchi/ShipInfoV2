@@ -704,6 +704,18 @@ class StatusControllerTest extends WebTestCase
         $this->assertSame('/ports/naze', $kagoshima->filter('ul.port-neighbors a')->attr('href'));
     }
 
+    /** 終点の航路は前後の港を出さない（鹿児島に上り、平土野に下りの行が無い） */
+    public function testPortNeighborsSkipTerminalRoutes(): void
+    {
+        $this->createAmamiData();
+
+        $kagoshima = $this->client->request('GET', '/ports/kagoshima');
+        $this->assertSame(['下り：喜界島（湾港） →'], $kagoshima->filter('ul.port-neighbors li')->each(static fn (Crawler $n) => trim($n->text())));
+
+        $hetono = $this->client->request('GET', '/ports/hetono');
+        $this->assertSame(['上り：奄美大島（古仁屋港） →'], $hetono->filter('ul.port-neighbors li')->each(static fn (Crawler $n) => trim($n->text())));
+    }
+
     /** 港の一覧・港のページ・会社ページのパンくず。画面と BreadcrumbList が同じ並び・文字・URL（specs/22-port-search-ranking FR-013〜FR-015） */
     public function testBreadcrumbsMatchStructuredData(): void
     {
