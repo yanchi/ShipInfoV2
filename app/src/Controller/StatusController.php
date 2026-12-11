@@ -16,17 +16,21 @@ use App\Service\CompanyDaysBuilder;
 use App\Service\PortAlertSummaryBuilder;
 use App\Service\PortBoardBuilder;
 use App\Service\PortFilterResolver;
+use App\Service\PortGuideBuilder;
+use App\View\Breadcrumb;
 use App\View\PortBoard;
 use App\View\PortBoardDay;
 use App\View\PortBoardEntry;
 use App\View\PortBoardExtraDeparture;
 use App\View\PortFilter;
 use App\View\PortFilterResolution;
+use App\View\PortGuide;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 class StatusController extends AbstractController
 {
@@ -266,8 +270,9 @@ class StatusController extends AbstractController
         $statuses = $this->departureStatusRepository->findForBoard($today, PortBoardBuilder::DAYS);
 
         return $this->render('status/company.html.twig', [
-            'company' => $company,
-            'days'    => $companyDaysBuilder->build(
+            'company'     => $company,
+            'breadcrumbs' => $this->breadcrumbs([[$company->getName(), 'app_status_company', ['id' => $company->getId()]]]),
+            'days'        => $companyDaysBuilder->build(
                 $company->getId(),
                 $this->buildFullBoard($routeStopRepository->findBoardStops(), $today, $statuses),
                 $statuses,
@@ -308,14 +313,24 @@ class StatusController extends AbstractController
         RouteStopRepository $routeStopRepository,
         PortFilterResolver $portFilterResolver,
         PortAlertSummaryBuilder $portAlertSummaryBuilder,
+        PortGuideBuilder $portGuideBuilder,
     ): Response {
-        $boardStops = $routeStopRepository->findBoardStops();
+        // 航路のクエリは 1 回だけ。港ボードの区切りと案内文の両方に使う（specs/22-port-search-ranking research R1）
+        $routes     = $routeStopRepository->findActiveRoutes();
+        $boardStops = $routeStopRepository->findBoardStops($routes);
         $port       = $portFilterResolver->findDeparturePortBySlug($boardStops, $slug);
         if ($port === null) {
             throw $this->createNotFoundException("港 {$slug} は存在しません。");
         }
 
-        return $this->renderPorts($portFilterResolver->resolveForPort($request, $boardStops, $port), $port, $boardStops, $portFilterResolver, $portAlertSummaryBuilder);
+        return $this->renderPorts(
+            $portFilterResolver->resolveForPort($request, $boardStops, $port),
+            $port,
+            $boardStops,
+            $portFilterResolver,
+            $portAlertSummaryBuilder,
+            $portGuideBuilder->build($port, $routes, $portFilterResolver->departurePorts($boardStops)),
+        );
     }
 
     /**
@@ -327,6 +342,7 @@ class StatusController extends AbstractController
         array $boardStops,
         PortFilterResolver $portFilterResolver,
         PortAlertSummaryBuilder $portAlertSummaryBuilder,
+        ?PortGuide $portGuide = null,
     ): Response {
         $today     = new \DateTimeImmutable('today');
         $fullBoard = $this->buildFullBoard($boardStops, $today);
@@ -336,6 +352,11 @@ class StatusController extends AbstractController
             'fullBoard'   => $fullBoard,
             'portFilter'  => $resolution->filter,
             'currentPort' => $currentPort,
+            'portGuide'   => $portGuide,
+            'breadcrumbs' => $this->breadcrumbs(array_merge(
+                [['港別', 'app_status_ports', []]],
+                $currentPort !== null ? [[$currentPort->getDisplayName(), 'app_status_port', ['slug' => $currentPort->getSlug()]]] : [],
+            )),
             'summary'     => $portAlertSummaryBuilder->build($fullBoard, $resolution->filter),
             'portOptions' => $portFilterResolver->departurePorts($boardStops),
             'today'       => $today,
@@ -387,6 +408,26 @@ class StatusController extends AbstractController
     }
 
     /** Cookie で中身が変わるページを共有キャッシュに載せない（research R15） */
+    /**
+     * 「ホーム」から始まるパンくず。最後の段がいま見ているページ（specs/22-port-search-ranking research R8）。
+     * URL は canonical と同じくクエリ無しの絶対 URL（FR-014・FR-015）。
+     *
+     * @param list<array{0: string, 1: string, 2: array<string, mixed>}> $items [表示名, ルート名, ルートの引数]
+     *
+     * @return list<Breadcrumb>
+     */
+    private function breadcrumbs(array $items): array
+    {
+        $items  = [['ホーム', 'app_status_index', []], ...$items];
+        $last   = \count($items) - 1;
+        $result = [];
+        foreach ($items as $i => [$name, $route, $params]) {
+            $result[] = new Breadcrumb($name, $this->generateUrl($route, $params, UrlGeneratorInterface::ABSOLUTE_URL), $i === $last);
+        }
+
+        return $result;
+    }
+
     private function varyByCookie(Response $response): Response
     {
         $response->setPrivate();

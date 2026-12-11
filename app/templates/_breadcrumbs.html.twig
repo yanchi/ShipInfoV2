@@ -1,0 +1,12 @@
+{#- 画面のパンくず（specs/22-port-search-ranking contracts/port-page.md）。<head> の BreadcrumbList と同じ配列から出す -#}
+<nav class="breadcrumbs container small text-muted mt-1" aria-label="パンくず">
+    <ol class="list-unstyled d-flex flex-wrap column-gap-1 mb-0">
+        {% for crumb in breadcrumbs %}
+            {% if crumb.current %}
+                <li aria-current="page">{{ loop.first ? '' : '› ' }}{{ crumb.name }}</li>
+            {% else %}
+                <li>{{ loop.first ? '' : '› ' }}<a href="{{ crumb.url }}">{{ crumb.name }}</a></li>
+            {% endif %}
+        {% endfor %}
+    </ol>
+</nav>

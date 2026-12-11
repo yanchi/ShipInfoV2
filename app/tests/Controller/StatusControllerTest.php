@@ -657,6 +657,159 @@ class StatusControllerTest extends WebTestCase
         }
     }
 
+    /** 港のページの見出しのすぐ下・日付ボタンの前に案内文（specs/22-port-search-ranking FR-001・FR-002・FR-006） */
+    public function testPortGuideOnPortPage(): void
+    {
+        $this->createPortBoardData();
+        $crawler = $this->client->request('GET', '/ports/naze');
+
+        $this->assertResponseIsSuccessful();
+        $this->assertCount(1, $crawler->filter('section.port-guide'));
+        $this->assertSame(
+            '奄美大島（名瀬港）からは沖縄へフェリーが出ています（港別テスト運航会社・港別テスト非運航会社）。',
+            trim($crawler->filter('section.port-guide p')->text()),
+        );
+        $html = (string) $this->client->getResponse()->getContent();
+        $this->assertLessThan(strpos($html, 'class="port-guide'), strpos($html, '<h1'));
+        $this->assertLessThan(strpos($html, 'class="date-nav'), strpos($html, 'class="port-guide'));
+
+        $description = (string) $crawler->filter('meta[name="description"]')->attr('content');
+        $this->assertStringStartsWith('奄美大島（名瀬港）を出るフェリー', $description);
+        $this->assertStringContainsString('沖縄へ向かう港別テスト運航会社・港別テスト非運航会社の欠航・遅延', $description);
+        $this->assertSame(1, substr_count($description, '運航（運行）状況'));
+
+        // 方向の指定があっても案内文は同じ（spec の Edge Cases）
+        $up = $this->client->request('GET', '/ports/naze?dir=up');
+        $this->assertSame($crawler->filter('section.port-guide')->html(), $up->filter('section.port-guide')->html());
+    }
+
+    /** 同じ航路の前後の港へのリンク。港のページが無い港（終点だけの那覇）は文字だけ。全港のリンクは残る（FR-008〜FR-012） */
+    public function testPortNeighborLinks(): void
+    {
+        $this->createPortBoardData();
+        $crawler = $this->client->request('GET', '/ports/naze');
+
+        $items = $crawler->filter('ul.port-neighbors li');
+        $this->assertCount(1, $items, '2 社の同じ寄港順は 1 行にまとまる');
+        $this->assertSame('下り：← 鹿児島｜沖縄（那覇港） →', trim($items->text()));
+        $links = $items->filter('a');
+        $this->assertCount(1, $links);
+        $this->assertSame('/ports/kagoshima', $links->attr('href'));
+        $this->assertSame('← 鹿児島', trim($links->text()));
+        $this->assertGreaterThan(0, $crawler->filter('nav.port-links a')->count());
+
+        // 始発の港は「←」側が無い
+        $kagoshima = $this->client->request('GET', '/ports/kagoshima');
+        $this->assertSame('下り：奄美大島（名瀬港） →', trim($kagoshima->filter('ul.port-neighbors li')->text()));
+        $this->assertSame('/ports/naze', $kagoshima->filter('ul.port-neighbors a')->attr('href'));
+    }
+
+    /** 港の一覧・港のページ・会社ページのパンくず。画面と BreadcrumbList が同じ並び・文字・URL（specs/22-port-search-ranking FR-013〜FR-015） */
+    public function testBreadcrumbsMatchStructuredData(): void
+    {
+        $this->createPortBoardData();
+        $id = $this->companyId('港別テスト運航会社');
+        foreach ([
+            '/ports'             => [['ホーム', '/'], ['港別', '/ports']],
+            '/ports/naze'        => [['ホーム', '/'], ['港別', '/ports'], ['奄美大島（名瀬港）', '/ports/naze']],
+            '/ports/naze?dir=up' => [['ホーム', '/'], ['港別', '/ports'], ['奄美大島（名瀬港）', '/ports/naze']],
+            "/company/{$id}"     => [['ホーム', '/'], ['港別テスト運航会社', "/company/{$id}"]],
+        ] as $url => $expected) {
+            $crawler = $this->client->request('GET', $url);
+            $this->assertResponseIsSuccessful($url);
+            $base = 'http://localhost';
+
+            $lists = array_values(array_filter($this->jsonLd(), static fn (array $d) => ($d['@type'] ?? null) === 'BreadcrumbList'));
+            $this->assertCount(1, $lists, $url);
+            $items = $lists[0]['itemListElement'];
+            $this->assertSame(
+                array_map(static fn (array $e, int $i) => ['@type' => 'ListItem', 'position' => $i + 1, 'name' => $e[0], 'item' => $base . $e[1]], $expected, array_keys($expected)),
+                $items,
+                $url,
+            );
+            $this->assertSame($crawler->filter('link[rel="canonical"]')->attr('href'), end($items)['item'], $url);
+
+            // 画面のパンくず：最後の段はリンクにしない。前の段は同じ URL へのリンク
+            $lis = $crawler->filter('nav.breadcrumbs li');
+            $this->assertCount(\count($expected), $lis, $url);
+            foreach ($expected as $i => [$name, $path]) {
+                $li = $lis->eq($i);
+                $this->assertSame(($i === 0 ? '' : '› ') . $name, trim($li->text()), $url);
+                if ($i === \count($expected) - 1) {
+                    $this->assertSame('page', $li->attr('aria-current'), $url);
+                    $this->assertCount(0, $li->filter('a'), $url);
+                } else {
+                    $this->assertSame($base . $path, $li->filter('a')->attr('href'), $url);
+                }
+            }
+        }
+    }
+
+    /** トップは WebSite だけ（パンくずは出さない）。名前はヘッダーのサイト名、別名は og:site_name（FR-016・FR-017） */
+    public function testTopHasWebSiteStructuredData(): void
+    {
+        $crawler = $this->client->request('GET', '/');
+
+        $this->assertResponseIsSuccessful();
+        $this->assertSame([[
+            '@context'      => 'https://schema.org',
+            '@type'         => 'WebSite',
+            'name'          => '鹿児島〜沖縄・奄美大島 フェリー運航情報',
+            'alternateName' => (string) $crawler->filter('meta[property="og:site_name"]')->attr('content'),
+            'url'           => 'http://localhost/',
+        ]], $this->jsonLd());
+        $this->assertCount(0, $crawler->filter('nav.breadcrumbs'));
+    }
+
+    /** 会社名に </script> や & が入っても JSON-LD が壊れない */
+    public function testStructuredDataEscapesScriptTag(): void
+    {
+        $id = $this->persistCompany((new FerryCompany())->setName('テスト</script>&社')->setActive(true));
+
+        $this->client->request('GET', "/company/{$id}");
+
+        $this->assertResponseIsSuccessful();
+        $html = (string) $this->client->getResponse()->getContent();
+        $this->assertStringNotContainsString('テスト</script>', $html);
+        $lists = array_values(array_filter($this->jsonLd(), static fn (array $d) => ($d['@type'] ?? null) === 'BreadcrumbList'));
+        $this->assertSame('テスト</script>&社', $lists[0]['itemListElement'][1]['name']);
+    }
+
+    /** 全港（/ports）には案内文を出さない */
+    public function testNoPortGuideOnAllPorts(): void
+    {
+        $this->createPortBoardData();
+        $crawler = $this->client->request('GET', '/ports');
+
+        $this->assertResponseIsSuccessful();
+        $this->assertCount(0, $crawler->filter('section.port-guide'));
+    }
+
+    /** 4 日分に便が無い港でも、航路のデータから案内文が出る。同じ島の港は行き先に入れない。1 社なら（会社名） */
+    public function testPortGuideWithoutDepartures(): void
+    {
+        $this->createAmamiData();
+        $crawler = $this->client->request('GET', '/ports/koniya');
+
+        $this->assertResponseIsSuccessful();
+        $this->assertSame(
+            '奄美大島（古仁屋港）からは、下りは徳之島、上りは喜界島・鹿児島へフェリーが出ています（奄美テスト海運）。古仁屋漁港とも呼ばれます。',
+            trim($crawler->filter('section.port-guide p')->text()),
+        );
+    }
+
+    /** 乗り場が会社で違う港は会社ごとに、別名は乗り場・呼び名と重ねない（FR-003・FR-004） */
+    public function testPortGuideBoardingPlaces(): void
+    {
+        $this->createAmamiData();
+        $crawler = $this->client->request('GET', '/ports/kagoshima');
+
+        // 乗り場が 1 つで寄る会社すべてならば会社名を省く。乗り場に含まれる「鹿児島本港」「北埠頭」と名前の「鹿児島」は別名に重ねない
+        // （このデータでは鹿児島新港は乗り場ではないので別名に出る）
+        $text = trim($crawler->filter('section.port-guide p')->text());
+        $this->assertStringEndsWith('乗り場は鹿児島本港北埠頭です。鹿児島新港とも呼ばれます。', $text);
+    }
+
     /** 会社ページの説明文は公式にない価値（リアルタイム・毎時更新・4日分）を前に出す（19-search-query-wording FR-002） */
     public function testCompanyDescriptionHighlightsRealtime(): void
     {
@@ -994,7 +1147,7 @@ class StatusControllerTest extends WebTestCase
         $crawler = $this->client->request('GET', '/ports');
 
         $expected = (new \DateTimeImmutable('today'))->setTime(6, 0)->format('n/j H:i') . '時点';
-        $heading  = $crawler->filter('section')->eq(0)->filter('h3')->first();
+        $heading  = $crawler->filter('section[id^="d-"]')->eq(0)->filter('h3')->first();
         $this->assertSame($expected, trim($heading->filter('.checked-at')->text()));
         $this->assertStringNotContainsString('時点', $this->findPortRow($crawler, 0, '名瀬')->text());
     }
@@ -1007,7 +1160,7 @@ class StatusControllerTest extends WebTestCase
 
         $crawler = $this->client->request('GET', '/ports');
 
-        $this->assertCount(0, $crawler->filter('section')->eq(0)->filter('h3')->first()->filter('.checked-at'));
+        $this->assertCount(0, $crawler->filter('section[id^="d-"]')->eq(0)->filter('h3')->first()->filter('.checked-at'));
         $expected = (new \DateTimeImmutable('today'))->setTime(5, 0)->format('n/j H:i') . '時点';
         $this->assertStringContainsString($expected, $this->findPortRow($crawler, 0, '名瀬')->text());
     }
@@ -1304,7 +1457,7 @@ class StatusControllerTest extends WebTestCase
         $this->assertResponseIsSuccessful();
         $this->assertSelectorTextContains('h1', '喜界島（湾港）発の運航状況');
         $this->assertSame(['下り（平土野行き）', '上り（鹿児島行き）'], $this->sectionLabels($crawler, 0));
-        $this->assertStringContainsString('奄美テスト丸', $crawler->filter('section')->eq(0)->text());
+        $this->assertStringContainsString('奄美テスト丸', $crawler->filter('section[id^="d-"]')->eq(0)->text());
 
         $crawler = $this->client->request('GET', '/ports/koniya');
         $this->assertResponseIsSuccessful();
@@ -1346,6 +1499,33 @@ class StatusControllerTest extends WebTestCase
         $this->assertSame('乗り場：鹿児島本港北埠頭', trim($places->text()));
         $entry = $crawler->filter('.port-entry')->reduce(static fn (Crawler $n) => $n->filter('.boarding-place')->count() > 0);
         $this->assertStringContainsString('奄美テスト丸／奄美テスト海運', $entry->text());
+    }
+
+    /** 鹿児島で会社ごとに乗り場が違うとき、便の行にそれぞれの乗り場が出る（specs/22-port-search-ranking FR-004a） */
+    public function testBoardingPlacePerCompanyAtKagoshima(): void
+    {
+        $this->createPortBoardData();
+        $this->createAmamiData();
+        $em        = $this->entityManager();
+        $route     = $em->getRepository(Route::class)->findOneBy(['name' => '港別テスト運航会社 下り']);
+        $kagoshima = $em->getRepository(Port::class)->findOneBy(['name' => '鹿児島']);
+        $em->getRepository(RouteStop::class)->findOneBy(['route' => $route, 'port' => $kagoshima])?->setBoardingPlace('鹿児島新港');
+        $today = new \DateTime('today');
+        $em->persist($this->makeDeparture($route, $kagoshima, clone $today, '港別テスト丸', OperationStatusEnum::Operating, (clone $today)->setTime(18, 0)));
+        $em->flush();
+        $em->clear();
+
+        $crawler = $this->client->request('GET', '/ports/kagoshima');
+
+        $this->assertResponseIsSuccessful();
+        $entries = $crawler->filter('.port-entry')->reduce(static fn (Crawler $n) => $n->filter('.boarding-place')->count() > 0);
+        $byPlace = [];
+        $entries->each(static function (Crawler $n) use (&$byPlace): void {
+            $byPlace[trim($n->filter('.boarding-place')->text())] = $n->text();
+        });
+        $this->assertSame(['乗り場：鹿児島新港', '乗り場：鹿児島本港北埠頭'], array_keys($byPlace));
+        $this->assertStringContainsString('港別テスト丸', $byPlace['乗り場：鹿児島新港']);
+        $this->assertStringContainsString('奄美テスト丸', $byPlace['乗り場：鹿児島本港北埠頭']);
     }
 
     /** トップに奄美海運のカード。会社ページに船の名前とグループ会社（親の会社ページへのリンク）、ボードは自分の区切りだけ */
@@ -1825,7 +2005,7 @@ class StatusControllerTest extends WebTestCase
      */
     private function sectionLabels(Crawler $crawler, int $dayIndex): array
     {
-        return $crawler->filter('section')->eq($dayIndex)->filter('h3')->each(
+        return $crawler->filter('section[id^="d-"]')->eq($dayIndex)->filter('h3')->each(
             static fn (Crawler $h) => trim($h->filter('span')->first()->text()),
         );
     }
@@ -1986,7 +2166,7 @@ class StatusControllerTest extends WebTestCase
      */
     private function findPortRow(Crawler $crawler, int $dayIndex, string $portName): Crawler
     {
-        $section = $crawler->filter('section')->eq($dayIndex);
+        $section = $crawler->filter('section[id^="d-"]')->eq($dayIndex);
         $row     = $section->filter('.card')->first()->filter('li.port-row')->reduce(
             static fn (Crawler $n) => str_starts_with(trim($n->filter('.fw-bold')->text()), $portName . '発')
         );
@@ -2052,6 +2232,19 @@ class StatusControllerTest extends WebTestCase
         $em->clear();
 
         return $companyId;
+    }
+
+    /**
+     * 直前のレスポンスの <script type="application/ld+json"> をすべて json_decode して返す。
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function jsonLd(): array
+    {
+        $html = (string) $this->client->getResponse()->getContent();
+        preg_match_all('#<script type="application/ld\+json">(.*?)</script>#s', $html, $m);
+
+        return array_map(static fn (string $json) => json_decode($json, true, 512, \JSON_THROW_ON_ERROR), $m[1]);
     }
 
     private function entityManager(): EntityManagerInterface

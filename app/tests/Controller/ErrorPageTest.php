@@ -24,6 +24,17 @@ class ErrorPageTest extends WebTestCase
         $this->assertStringNotContainsString('各社', $nav);
     }
 
+    /** 「ページが見つかりません」には構造化データもパンくずも出さない（specs/22-port-search-ranking FR-020） */
+    public function testNotFoundPageHasNoStructuredData(): void
+    {
+        $client  = static::createClient(['debug' => false]);
+        $crawler = $client->request('GET', '/ports/xxx');
+
+        $this->assertResponseStatusCodeSame(404);
+        $this->assertStringNotContainsString('application/ld+json', (string) $client->getResponse()->getContent());
+        $this->assertCount(0, $crawler->filter('nav.breadcrumbs'));
+    }
+
     public function testNotFoundPageHeadMeta(): void
     {
         $client  = static::createClient(['debug' => false]);

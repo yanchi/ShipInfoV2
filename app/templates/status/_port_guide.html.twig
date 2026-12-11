@@ -1,0 +1,54 @@
+{#- 港のページの案内文（specs/22-port-search-ranking contracts/port-page.md）。材料は PortGuide（データから作る。FR-005）。
+    「運航」「運行」は書かない（タイトル・見出しにあるので重ねない） -#}
+{%- set destinations = guide.destinations -%}
+{%- set labels = {down: '下り', up: '上り'} -%}
+{% if destinations is not empty %}
+<section class="port-guide small mb-2" aria-label="港の案内">
+    <p class="mb-1">
+        {{- guide.port.displayName }}からは
+        {%- if destinations|length > 1 -%}
+            {%- for direction, islands in destinations -%}
+                、{{ labels[direction] }}は{{ islands|join('・') }}
+            {%- endfor -%}
+        {%- else -%}
+            {{ destinations|first|join('・') }}
+        {%- endif -%}
+        へフェリーが出ています（{{ guide.companies|join('・') }}）。
+        {%- if guide.boardingPlaces is not empty -%}
+            {%- if guide.hasSingleSharedBoardingPlace -%}
+                乗り場は{{ (guide.boardingPlaces|first).place }}です。
+            {%- else -%}
+                乗り場は{% for bp in guide.boardingPlaces %}{{ bp.place }}（{{ bp.companies|join('・') }}）{{ loop.last ? '' : '、' }}{% endfor %}です。
+            {%- endif -%}
+        {%- endif -%}
+        {%- if guide.aliases is not empty -%}
+            {{ guide.aliases|join('・') }}とも呼ばれます。
+        {%- endif -%}
+    </p>
+    {#- 同じ航路のひとつ前・ひとつ先の港（FR-008〜FR-011）。港のページが無い港はリンクにしない（FR-009） -#}
+    {% if guide.neighbors is not empty %}
+        <ul class="port-neighbors list-unstyled mb-0">
+            {% for n in guide.neighbors %}
+                <li>
+                    {{- labels[n.direction.value] }}：
+                    {%- if n.previous -%}
+                        {%- if n.previousHasPage -%}
+                            <a href="{{ path('app_status_port', {slug: n.previous.slug}) }}">← {{ n.previous.displayName }}</a>
+                        {%- else -%}
+                            ← {{ n.previous.displayName }}
+                        {%- endif -%}
+                    {%- endif -%}
+                    {%- if n.previous and n.next %}｜{% endif -%}
+                    {%- if n.next -%}
+                        {%- if n.nextHasPage -%}
+                            <a href="{{ path('app_status_port', {slug: n.next.slug}) }}">{{ n.next.displayName }} →</a>
+                        {%- else -%}
+                            {{ n.next.displayName }} →
+                        {%- endif -%}
+                    {%- endif -%}
+                </li>
+            {% endfor %}
+        </ul>
+    {% endif %}
+</section>
+{% endif %}
