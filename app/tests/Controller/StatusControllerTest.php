@@ -657,6 +657,67 @@ class StatusControllerTest extends WebTestCase
         }
     }
 
+    /** 港のページの見出しのすぐ下・日付ボタンの前に案内文（specs/22-port-search-ranking FR-001・FR-002・FR-006） */
+    public function testPortGuideOnPortPage(): void
+    {
+        $this->createPortBoardData();
+        $crawler = $this->client->request('GET', '/ports/naze');
+
+        $this->assertResponseIsSuccessful();
+        $this->assertCount(1, $crawler->filter('section.port-guide'));
+        $this->assertSame(
+            '奄美大島（名瀬港）からは沖縄へフェリーが出ています（港別テスト運航会社・港別テスト非運航会社）。',
+            trim($crawler->filter('section.port-guide p')->text()),
+        );
+        $html = (string) $this->client->getResponse()->getContent();
+        $this->assertLessThan(strpos($html, 'class="port-guide'), strpos($html, '<h1'));
+        $this->assertLessThan(strpos($html, 'class="date-nav'), strpos($html, 'class="port-guide'));
+
+        $description = (string) $crawler->filter('meta[name="description"]')->attr('content');
+        $this->assertStringStartsWith('奄美大島（名瀬港）を出るフェリー', $description);
+        $this->assertStringContainsString('沖縄へ向かう港別テスト運航会社・港別テスト非運航会社の欠航・遅延', $description);
+        $this->assertSame(1, substr_count($description, '運航（運行）状況'));
+
+        // 方向の指定があっても案内文は同じ（spec の Edge Cases）
+        $up = $this->client->request('GET', '/ports/naze?dir=up');
+        $this->assertSame($crawler->filter('section.port-guide')->html(), $up->filter('section.port-guide')->html());
+    }
+
+    /** 全港（/ports）には案内文を出さない */
+    public function testNoPortGuideOnAllPorts(): void
+    {
+        $this->createPortBoardData();
+        $crawler = $this->client->request('GET', '/ports');
+
+        $this->assertResponseIsSuccessful();
+        $this->assertCount(0, $crawler->filter('section.port-guide'));
+    }
+
+    /** 4 日分に便が無い港でも、航路のデータから案内文が出る。同じ島の港は行き先に入れない。1 社なら（会社名） */
+    public function testPortGuideWithoutDepartures(): void
+    {
+        $this->createAmamiData();
+        $crawler = $this->client->request('GET', '/ports/koniya');
+
+        $this->assertResponseIsSuccessful();
+        $this->assertSame(
+            '奄美大島（古仁屋港）からは、下りは徳之島、上りは喜界島・鹿児島へフェリーが出ています（奄美テスト海運）。古仁屋漁港とも呼ばれます。',
+            trim($crawler->filter('section.port-guide p')->text()),
+        );
+    }
+
+    /** 乗り場が会社で違う港は会社ごとに、別名は乗り場・呼び名と重ねない（FR-003・FR-004） */
+    public function testPortGuideBoardingPlaces(): void
+    {
+        $this->createAmamiData();
+        $crawler = $this->client->request('GET', '/ports/kagoshima');
+
+        // 乗り場が 1 つで寄る会社すべてならば会社名を省く。乗り場に含まれる「鹿児島本港」「北埠頭」と名前の「鹿児島」は別名に重ねない
+        // （このデータでは鹿児島新港は乗り場ではないので別名に出る）
+        $text = trim($crawler->filter('section.port-guide p')->text());
+        $this->assertStringEndsWith('乗り場は鹿児島本港北埠頭です。鹿児島新港とも呼ばれます。', $text);
+    }
+
     /** 会社ページの説明文は公式にない価値（リアルタイム・毎時更新・4日分）を前に出す（19-search-query-wording FR-002） */
     public function testCompanyDescriptionHighlightsRealtime(): void
     {
@@ -994,7 +1055,7 @@ class StatusControllerTest extends WebTestCase
         $crawler = $this->client->request('GET', '/ports');
 
         $expected = (new \DateTimeImmutable('today'))->setTime(6, 0)->format('n/j H:i') . '時点';
-        $heading  = $crawler->filter('section')->eq(0)->filter('h3')->first();
+        $heading  = $crawler->filter('section[id^="d-"]')->eq(0)->filter('h3')->first();
         $this->assertSame($expected, trim($heading->filter('.checked-at')->text()));
         $this->assertStringNotContainsString('時点', $this->findPortRow($crawler, 0, '名瀬')->text());
     }
@@ -1007,7 +1068,7 @@ class StatusControllerTest extends WebTestCase
 
         $crawler = $this->client->request('GET', '/ports');
 
-        $this->assertCount(0, $crawler->filter('section')->eq(0)->filter('h3')->first()->filter('.checked-at'));
+        $this->assertCount(0, $crawler->filter('section[id^="d-"]')->eq(0)->filter('h3')->first()->filter('.checked-at'));
         $expected = (new \DateTimeImmutable('today'))->setTime(5, 0)->format('n/j H:i') . '時点';
         $this->assertStringContainsString($expected, $this->findPortRow($crawler, 0, '名瀬')->text());
     }
@@ -1304,7 +1365,7 @@ class StatusControllerTest extends WebTestCase
         $this->assertResponseIsSuccessful();
         $this->assertSelectorTextContains('h1', '喜界島（湾港）発の運航状況');
         $this->assertSame(['下り（平土野行き）', '上り（鹿児島行き）'], $this->sectionLabels($crawler, 0));
-        $this->assertStringContainsString('奄美テスト丸', $crawler->filter('section')->eq(0)->text());
+        $this->assertStringContainsString('奄美テスト丸', $crawler->filter('section[id^="d-"]')->eq(0)->text());
 
         $crawler = $this->client->request('GET', '/ports/koniya');
         $this->assertResponseIsSuccessful();
@@ -1852,7 +1913,7 @@ class StatusControllerTest extends WebTestCase
      */
     private function sectionLabels(Crawler $crawler, int $dayIndex): array
     {
-        return $crawler->filter('section')->eq($dayIndex)->filter('h3')->each(
+        return $crawler->filter('section[id^="d-"]')->eq($dayIndex)->filter('h3')->each(
             static fn (Crawler $h) => trim($h->filter('span')->first()->text()),
         );
     }
@@ -2013,7 +2074,7 @@ class StatusControllerTest extends WebTestCase
      */
     private function findPortRow(Crawler $crawler, int $dayIndex, string $portName): Crawler
     {
-        $section = $crawler->filter('section')->eq($dayIndex);
+        $section = $crawler->filter('section[id^="d-"]')->eq($dayIndex);
         $row     = $section->filter('.card')->first()->filter('li.port-row')->reduce(
             static fn (Crawler $n) => str_starts_with(trim($n->filter('.fw-bold')->text()), $portName . '発')
         );

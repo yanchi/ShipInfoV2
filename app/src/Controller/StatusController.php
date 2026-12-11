@@ -16,12 +16,14 @@ use App\Service\CompanyDaysBuilder;
 use App\Service\PortAlertSummaryBuilder;
 use App\Service\PortBoardBuilder;
 use App\Service\PortFilterResolver;
+use App\Service\PortGuideBuilder;
 use App\View\PortBoard;
 use App\View\PortBoardDay;
 use App\View\PortBoardEntry;
 use App\View\PortBoardExtraDeparture;
 use App\View\PortFilter;
 use App\View\PortFilterResolution;
+use App\View\PortGuide;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -308,14 +310,24 @@ class StatusController extends AbstractController
         RouteStopRepository $routeStopRepository,
         PortFilterResolver $portFilterResolver,
         PortAlertSummaryBuilder $portAlertSummaryBuilder,
+        PortGuideBuilder $portGuideBuilder,
     ): Response {
-        $boardStops = $routeStopRepository->findBoardStops();
+        // 航路のクエリは 1 回だけ。港ボードの区切りと案内文の両方に使う（specs/22-port-search-ranking research R1）
+        $routes     = $routeStopRepository->findActiveRoutes();
+        $boardStops = $routeStopRepository->findBoardStops($routes);
         $port       = $portFilterResolver->findDeparturePortBySlug($boardStops, $slug);
         if ($port === null) {
             throw $this->createNotFoundException("港 {$slug} は存在しません。");
         }
 
-        return $this->renderPorts($portFilterResolver->resolveForPort($request, $boardStops, $port), $port, $boardStops, $portFilterResolver, $portAlertSummaryBuilder);
+        return $this->renderPorts(
+            $portFilterResolver->resolveForPort($request, $boardStops, $port),
+            $port,
+            $boardStops,
+            $portFilterResolver,
+            $portAlertSummaryBuilder,
+            $portGuideBuilder->build($port, $routes, $portFilterResolver->departurePorts($boardStops)),
+        );
     }
 
     /**
@@ -327,6 +339,7 @@ class StatusController extends AbstractController
         array $boardStops,
         PortFilterResolver $portFilterResolver,
         PortAlertSummaryBuilder $portAlertSummaryBuilder,
+        ?PortGuide $portGuide = null,
     ): Response {
         $today     = new \DateTimeImmutable('today');
         $fullBoard = $this->buildFullBoard($boardStops, $today);
@@ -336,6 +349,7 @@ class StatusController extends AbstractController
             'fullBoard'   => $fullBoard,
             'portFilter'  => $resolution->filter,
             'currentPort' => $currentPort,
+            'portGuide'   => $portGuide,
             'summary'     => $portAlertSummaryBuilder->build($fullBoard, $resolution->filter),
             'portOptions' => $portFilterResolver->departurePorts($boardStops),
             'today'       => $today,
