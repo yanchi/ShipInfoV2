@@ -1348,6 +1348,33 @@ class StatusControllerTest extends WebTestCase
         $this->assertStringContainsString('奄美テスト丸／奄美テスト海運', $entry->text());
     }
 
+    /** 鹿児島で会社ごとに乗り場が違うとき、便の行にそれぞれの乗り場が出る（specs/22-port-search-ranking FR-004a） */
+    public function testBoardingPlacePerCompanyAtKagoshima(): void
+    {
+        $this->createPortBoardData();
+        $this->createAmamiData();
+        $em        = $this->entityManager();
+        $route     = $em->getRepository(Route::class)->findOneBy(['name' => '港別テスト運航会社 下り']);
+        $kagoshima = $em->getRepository(Port::class)->findOneBy(['name' => '鹿児島']);
+        $em->getRepository(RouteStop::class)->findOneBy(['route' => $route, 'port' => $kagoshima])?->setBoardingPlace('鹿児島新港');
+        $today = new \DateTime('today');
+        $em->persist($this->makeDeparture($route, $kagoshima, clone $today, '港別テスト丸', OperationStatusEnum::Operating, (clone $today)->setTime(18, 0)));
+        $em->flush();
+        $em->clear();
+
+        $crawler = $this->client->request('GET', '/ports/kagoshima');
+
+        $this->assertResponseIsSuccessful();
+        $entries = $crawler->filter('.port-entry')->reduce(static fn (Crawler $n) => $n->filter('.boarding-place')->count() > 0);
+        $byPlace = [];
+        $entries->each(static function (Crawler $n) use (&$byPlace): void {
+            $byPlace[trim($n->filter('.boarding-place')->text())] = $n->text();
+        });
+        $this->assertSame(['乗り場：鹿児島新港', '乗り場：鹿児島本港北埠頭'], array_keys($byPlace));
+        $this->assertStringContainsString('港別テスト丸', $byPlace['乗り場：鹿児島新港']);
+        $this->assertStringContainsString('奄美テスト丸', $byPlace['乗り場：鹿児島本港北埠頭']);
+    }
+
     /** トップに奄美海運のカード。会社ページに船の名前とグループ会社（親の会社ページへのリンク）、ボードは自分の区切りだけ */
     public function testAmamiCardAndCompanyPage(): void
     {

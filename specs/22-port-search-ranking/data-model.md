@@ -8,15 +8,16 @@
 
 | 会社（scraper_class） | 航路 | 港 | 今 | 変更後 |
 |---|---|---|---|---|
-| MarueFerry | 下り・上り | 鹿児島 | NULL | `鹿児島新港` |
-| MarixLine | 下り・上り | 鹿児島 | NULL | `鹿児島新港` |
-| AmamiKaiun | 下り・上り | 鹿児島 | `鹿児島本港北埠頭` | 変えない |
+| MarueFerry | 下り | 鹿児島 | NULL | `鹿児島新港` |
+| MarixLine | 下り | 鹿児島 | NULL | `鹿児島新港` |
+| AmamiKaiun | 下り | 鹿児島 | `鹿児島本港北埠頭` | 変えない |
 
 - マイグレーション `app/migrations/Version20261211000000.php`（新規）
-  - up：`UPDATE route_stops rs JOIN routes r ON r.id = rs.route_id JOIN ferry_companies fc ON fc.id = r.ferry_company_id JOIN ports p ON p.id = rs.port_id SET rs.boarding_place = '鹿児島新港' WHERE fc.scraper_class IN ('MarueFerry', 'MarixLine') AND p.name = '鹿児島' AND rs.boarding_place IS NULL`
+  - up：`UPDATE route_stops rs JOIN routes r ON r.id = rs.route_id JOIN ferry_companies fc ON fc.id = r.ferry_company_id JOIN ports p ON p.id = rs.port_id SET rs.boarding_place = '鹿児島新港' WHERE fc.scraper_class IN ('MarueFerry', 'MarixLine') AND p.name = '鹿児島' AND r.direction = 'down' AND rs.boarding_place IS NULL`
   - down：同じ JOIN で `rs.boarding_place = '鹿児島新港'` の行を NULL に戻す
   - 航路が無い DB では 0 行で終わる（ID を決め打ちしない。20261001 と同じ考え方）
-- `AppFixtures`：マルエー・マリックスの鹿児島の寄港地に同じ値を入れる
+- `AppFixtures`：マルエー・マリックスの鹿児島（下り）の寄港地に同じ値を入れる
+- 下り（鹿児島を出る側）だけに入れる。奄美海運の「鹿児島本港北埠頭」と同じ形で、上りの鹿児島は終点なので便の行が無い（analyze F2）
 - スクレイパーは `boarding_place` を読み書きしないので、`scraper/scraper/db/models.py`・`make check-schema` は変わらない
 
 ## 読み取り用の形（PHP、DB には持たない）

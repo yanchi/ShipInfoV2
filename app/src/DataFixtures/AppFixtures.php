@@ -64,9 +64,9 @@ class AppFixtures extends Fixture
         '与論'   => '82', '本部' => '84', '那覇' => '83',
     ];
 
-    /** 方向 => [港名, day_offset] の寄港順 */
+    /** 方向 => [港名, day_offset, 乗り場] の寄港順。鹿児島の乗り場は Version20261211000000 と同じ（下りだけ） */
     private const STOPS = [
-        'down' => [['鹿児島', 0], ['名瀬', 1], ['亀徳', 1], ['和泊', 1], ['与論', 1], ['本部', 1], ['那覇', 1]],
+        'down' => [['鹿児島', 0, '鹿児島新港'], ['名瀬', 1], ['亀徳', 1], ['和泊', 1], ['与論', 1], ['本部', 1], ['那覇', 1]],
         'up'   => [['那覇', 0], ['本部', 0], ['与論', 0], ['和泊', 0], ['亀徳', 0], ['名瀬', 0], ['鹿児島', 1]],
     ];
 
@@ -139,12 +139,13 @@ class AppFixtures extends Fixture
         }
 
         foreach ($routes as $route) {
-            foreach (self::STOPS[$route->getDirection()->value] as $i => [$name, $offset]) {
+            foreach (self::STOPS[$route->getDirection()->value] as $i => $stop) {
                 $manager->persist((new RouteStop())
                     ->setRoute($route)
-                    ->setPort($ports[$name])
+                    ->setPort($ports[$stop[0]])
                     ->setStopOrder($i + 1)
-                    ->setDayOffset($offset));
+                    ->setDayOffset($stop[1])
+                    ->setBoardingPlace($stop[2] ?? null));
             }
         }
 

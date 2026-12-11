@@ -13,13 +13,13 @@
 
 **Purpose**: 航路ごとの「方向・会社・寄港順・乗り場」を読めるようにし、鹿児島の乗り場のデータを入れる（research R1・R5、FR-004a）
 
-- [ ] T001 [P] app/src/View/ActiveRoute.php（新規）：`final readonly class ActiveRoute`。`int $routeId`・`RouteDirectionEnum $direction`・`FerryCompany $company`・`list<Port> $ports`（寄港順、始発〜終点）・`array<int, string> $boardingPlaces`（港 id => 乗り場）。doc コメントに「`RouteStopRepository::findActiveRoutes()` の 1 要素。specs/22-port-search-ranking data-model.md」
-- [ ] T002 app/src/Repository/RouteStopRepository.php：`findActiveRoutes(): list<ActiveRoute>` を足す。今の `findBoardStops()` の先頭のクエリ（有効な航路・有効な会社・direction あり、route.id → stop_order の順）を移し、`fc` も select して会社を取る。寄港地が 2 つ未満の航路は返さない。`findBoardStops(?array $routes = null)` に変え、`$routes` が null なら中で `findActiveRoutes()` を呼び、渡されたらそれを使って今と同じ区切りを作る（戻り値の形・順は変えない。今の呼び出し元は引数なしのまま）
-- [ ] T003 app/tests/Repository/RouteStopRepositoryTest.php：`findActiveRoutes()` のテストを足す。(1) 寄港順どおりの港と会社・方向、(2) 乗り場のある寄港地だけ `boardingPlaces` に入る、(3) 無効な航路・無効な会社・direction null の航路・寄港地 1 つの航路は返らない。今の `testFindBoardStopsSectionsByArrival` などがそのまま通ることを確かめる
-- [ ] T004 [P] app/migrations/Version20261211000000.php（新規）：data-model.md の up・down の SQL（MarueFerry・MarixLine の航路の鹿児島の寄港地に `boarding_place = '鹿児島新港'`。up は `boarding_place IS NULL` の行だけ、down は `'鹿児島新港'` の行だけ NULL）。ID を決め打ちしない。doc コメントに目的・「スクレイパーは boarding_place を読まない」・「港ボードの便の行にも出る（clarify）」を書く（Version20261125000000.php と同じ書き方）
-- [ ] T005 [P] app/src/DataFixtures/AppFixtures.php：マルエー・マリックスの航路（`STOPS`）の鹿児島の寄港地に乗り場「鹿児島新港」を入れる（下り・上りとも。マイグレーションと同じ）
-- [ ] T006 app/tests/Controller/StatusControllerTest.php：`testBoardingPlaceShownOnlyForAmami` はテスト用の会社のデータで動いていて今のままで通ることを確かめる。新しく、テスト用の会社の鹿児島の寄港地に乗り場「鹿児島新港」を付けたとき、その会社の便の行に「乗り場：鹿児島新港」、奄美海運の便の行に「乗り場：鹿児島本港北埠頭」が出るテストを足す（FR-004a）
-- [ ] T007 `make migrate`（up のあと `bin/console doctrine:migrations:migrate prev` で down、もう一度 up を確かめる）・`make test-php`・`make phpstan`・`make lint-php`・`make check-schema` を通してコミット
+- [X] T001 [P] app/src/View/ActiveRoute.php（新規）：`final readonly class ActiveRoute`。`int $routeId`・`RouteDirectionEnum $direction`・`FerryCompany $company`・`list<Port> $ports`（寄港順、始発〜終点）・`array<int, string> $boardingPlaces`（港 id => 乗り場）。doc コメントに「`RouteStopRepository::findActiveRoutes()` の 1 要素。specs/22-port-search-ranking data-model.md」
+- [X] T002 app/src/Repository/RouteStopRepository.php：`findActiveRoutes(): list<ActiveRoute>` を足す。今の `findBoardStops()` の先頭のクエリ（有効な航路・有効な会社・direction あり、route.id → stop_order の順）を移し、`fc` も select して会社を取る。寄港地が 2 つ未満の航路は返さない。`findBoardStops(?array $routes = null)` に変え、`$routes` が null なら中で `findActiveRoutes()` を呼び、渡されたらそれを使って今と同じ区切りを作る（戻り値の形・順は変えない。今の呼び出し元は引数なしのまま）
+- [X] T003 app/tests/Repository/RouteStopRepositoryTest.php：`findActiveRoutes()` のテストを足す。(1) 寄港順どおりの港と会社・方向、(2) 乗り場のある寄港地だけ `boardingPlaces` に入る、(3) 無効な航路・無効な会社・direction null の航路・寄港地 1 つの航路は返らない。今の `testFindBoardStopsSectionsByArrival` などがそのまま通ることを確かめる
+- [X] T004 [P] app/migrations/Version20261211000000.php（新規）：data-model.md の up・down の SQL（MarueFerry・MarixLine の下りの航路の鹿児島の寄港地に `boarding_place = '鹿児島新港'`。up は `boarding_place IS NULL` の行だけ、down は `'鹿児島新港'` の行だけ NULL）。ID を決め打ちしない。doc コメントに目的・「スクレイパーは boarding_place を読まない」・「港ボードの便の行にも出る（clarify）」を書く（Version20261125000000.php と同じ書き方）
+- [X] T005 [P] app/src/DataFixtures/AppFixtures.php：マルエー・マリックスの航路（`STOPS`）の鹿児島の寄港地に乗り場「鹿児島新港」を入れる（下りだけ。マイグレーションと同じ）
+- [X] T006 app/tests/Controller/StatusControllerTest.php：`testBoardingPlaceShownOnlyForAmami` はテスト用の会社のデータで動いていて今のままで通ることを確かめる。新しく、テスト用の会社の鹿児島の寄港地に乗り場「鹿児島新港」を付けたとき、その会社の便の行に「乗り場：鹿児島新港」、奄美海運の便の行に「乗り場：鹿児島本港北埠頭」が出るテストを足す（FR-004a）
+- [X] T007 `make migrate`（up のあと `bin/console doctrine:migrations:migrate prev` で down、もう一度 up を確かめる）・`make test-php`・`make phpstan`・`make lint-php`・`make check-schema` を通してコミット
 
 **Checkpoint**: 港ボードの見た目は鹿児島の便の行に「乗り場：鹿児島新港」が足されるだけ。ほかは今と同じ
 

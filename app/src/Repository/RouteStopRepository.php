@@ -2,9 +2,11 @@
 
 namespace App\Repository;
 
+use App\Entity\FerryCompany;
 use App\Entity\Port;
 use App\Entity\RouteStop;
 use App\Enum\RouteDirectionEnum;
+use App\View\ActiveRoute;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -28,63 +30,32 @@ class RouteStopRepository extends ServiceEntityRepository
      * direction が null の航路と、無効な航路・無効な会社の航路は対象外。
      * routeIds はその区切りの航路、boardingPlaces は route id => 港 id => 乗り場（値がある寄港地だけ）。
      *
+     * $routes を渡せばそれを使い、渡さなければ中で findActiveRoutes() を呼ぶ（港のページで航路のクエリを 1 回にするため。
+     * specs/22-port-search-ranking research R1）。
+     *
+     * @param list<ActiveRoute>|null $routes
+     *
      * @return list<array{direction: RouteDirectionEnum, departurePorts: list<Port>, arrivalPort: Port, routeIds: list<int>, boardingPlaces: array<int, array<int, string>>}>
      */
-    public function findBoardStops(): array
+    public function findBoardStops(?array $routes = null): array
     {
-        /** @var RouteStop[] $stops */
-        $stops = $this->createQueryBuilder('s')
-            ->select('s', 'r', 'p')
-            ->join('s.route', 'r')
-            ->join('r.ferryCompany', 'fc')
-            ->join('s.port', 'p')
-            ->where('r.active = :active')
-            ->andWhere('fc.active = :active')
-            ->andWhere('r.direction IS NOT NULL')
-            ->setParameter('active', true)
-            ->orderBy('r.id', 'ASC')
-            ->addOrderBy('s.stopOrder', 'ASC')
-            ->getQuery()
-            ->getResult();
-
-        /** @var array<int, array{direction: RouteDirectionEnum, ports: list<Port>, boarding: array<int, string>}> $routes */
-        $routes = [];
-        foreach ($stops as $stop) {
-            $route     = $stop->getRoute();
-            $port      = $stop->getPort();
-            $direction = $route?->getDirection();
-            if ($route === null || $port === null || $direction === null) {
-                continue;
-            }
-            $routeId = (int) $route->getId();
-            $routes[$routeId] ??= ['direction' => $direction, 'ports' => [], 'boarding' => []];
-            $routes[$routeId]['ports'][] = $port;
-            $boardingPlace               = $stop->getBoardingPlace();
-            if ($boardingPlace !== null) {
-                $routes[$routeId]['boarding'][(int) $port->getId()] = $boardingPlace;
-            }
-        }
-
         /** @var array<string, array{direction: RouteDirectionEnum, arrivalPort: Port, sequences: list<list<Port>>, routeIds: list<int>, boardingPlaces: array<int, array<int, string>>}> $sections */
         $sections = [];
-        foreach ($routes as $routeId => $route) {
-            $ports = $route['ports'];
-            if (\count($ports) < 2) {
-                continue;
-            }
+        foreach ($routes ?? $this->findActiveRoutes() as $route) {
+            $ports   = $route->ports;
             $arrival = array_pop($ports);
-            $key     = $route['direction']->value . '-' . $arrival->getId();
+            $key     = $route->direction->value . '-' . $arrival->getId();
             $sections[$key] ??= [
-                'direction'      => $route['direction'],
+                'direction'      => $route->direction,
                 'arrivalPort'    => $arrival,
                 'sequences'      => [],
                 'routeIds'       => [],
                 'boardingPlaces' => [],
             ];
             $sections[$key]['sequences'][] = $ports;
-            $sections[$key]['routeIds'][]  = $routeId;
-            if ($route['boarding'] !== []) {
-                $sections[$key]['boardingPlaces'][$routeId] = $route['boarding'];
+            $sections[$key]['routeIds'][]  = $route->routeId;
+            if ($route->boardingPlaces !== []) {
+                $sections[$key]['boardingPlaces'][$route->routeId] = $route->boardingPlaces;
             }
         }
 
@@ -102,6 +73,59 @@ class RouteStopRepository extends ServiceEntityRepository
                     'boardingPlaces' => $section['boardingPlaces'],
                 ];
             }
+        }
+
+        return $result;
+    }
+
+    /**
+     * 有効な航路・有効な会社の、direction のある航路ごとの寄港順・会社・乗り場（specs/22-port-search-ranking research R1）。
+     * 並びは route.id の順。寄港地が 2 つ未満の航路は返さない。
+     *
+     * @return list<ActiveRoute>
+     */
+    public function findActiveRoutes(): array
+    {
+        /** @var RouteStop[] $stops */
+        $stops = $this->createQueryBuilder('s')
+            ->select('s', 'r', 'p', 'fc')
+            ->join('s.route', 'r')
+            ->join('r.ferryCompany', 'fc')
+            ->join('s.port', 'p')
+            ->where('r.active = :active')
+            ->andWhere('fc.active = :active')
+            ->andWhere('r.direction IS NOT NULL')
+            ->setParameter('active', true)
+            ->orderBy('r.id', 'ASC')
+            ->addOrderBy('s.stopOrder', 'ASC')
+            ->getQuery()
+            ->getResult();
+
+        /** @var array<int, array{direction: RouteDirectionEnum, company: FerryCompany, ports: list<Port>, boarding: array<int, string>}> $routes */
+        $routes = [];
+        foreach ($stops as $stop) {
+            $route     = $stop->getRoute();
+            $port      = $stop->getPort();
+            $direction = $route?->getDirection();
+            $company   = $route?->getFerryCompany();
+            if ($route === null || $port === null || $direction === null || $company === null) {
+                continue;
+            }
+            $routeId = (int) $route->getId();
+            $routes[$routeId] ??= ['direction' => $direction, 'company' => $company, 'ports' => [], 'boarding' => []];
+            $routes[$routeId]['ports'][] = $port;
+            $boardingPlace               = $stop->getBoardingPlace();
+            if ($boardingPlace !== null) {
+                $routes[$routeId]['boarding'][(int) $port->getId()] = $boardingPlace;
+            }
+        }
+
+        $result = [];
+        foreach ($routes as $routeId => $route) {
+            if (\count($route['ports']) < 2) {
+                continue;
+            }
+            $result[] = new ActiveRoute($routeId, $route['direction'], $route['company'], $route['ports'], $route['boarding']);
         }
 
         return $result;

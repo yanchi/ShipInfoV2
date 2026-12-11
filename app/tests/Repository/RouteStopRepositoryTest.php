@@ -8,6 +8,7 @@ use App\Entity\Route;
 use App\Entity\RouteStop;
 use App\Enum\RouteDirectionEnum;
 use App\Repository\RouteStopRepository;
+use App\View\ActiveRoute;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
@@ -107,6 +108,79 @@ class RouteStopRepositoryTest extends KernelTestCase
         $kagoshima = $this->em->getRepository(Port::class)->findOneBy(['name' => '鹿児島']);
         $this->assertSame([$amamiDown => [$kagoshima->getId() => '鹿児島本港北埠頭']], $sections[1]['boardingPlaces']);
         $this->assertSame([], $sections[0]['boardingPlaces']);
+    }
+
+    /** 航路ごとの寄港順・会社・方向・乗り場（specs/22-port-search-ranking research R1） */
+    public function testFindActiveRoutesReturnsStopsCompanyAndBoarding(): void
+    {
+        [$down, $up] = $this->createCompany('有効航路テスト', [
+            'down' => ['鹿児島', '喜界', '名瀬'],
+            'up'   => ['名瀬', '喜界', '鹿児島'],
+        ], ['down' => ['鹿児島' => '鹿児島本港北埠頭']]);
+
+        $routes = array_values(array_filter(
+            static::getContainer()->get(RouteStopRepository::class)->findActiveRoutes(),
+            static fn (ActiveRoute $r) => \in_array($r->routeId, [$down, $up], true),
+        ));
+
+        $this->assertCount(2, $routes);
+        $this->assertSame([$down, $up], array_map(static fn (ActiveRoute $r) => $r->routeId, $routes));
+        $this->assertSame(RouteDirectionEnum::Down, $routes[0]->direction);
+        $this->assertSame(RouteDirectionEnum::Up, $routes[1]->direction);
+        $this->assertSame('有効航路テスト', $routes[0]->company->getName());
+        $this->assertSame(['鹿児島', '喜界', '名瀬'], array_map(static fn (Port $p) => $p->getName(), $routes[0]->ports));
+        $kagoshima = $this->em->getRepository(Port::class)->findOneBy(['name' => '鹿児島']);
+        $this->assertSame([$kagoshima->getId() => '鹿児島本港北埠頭'], $routes[0]->boardingPlaces);
+        $this->assertSame([], $routes[1]->boardingPlaces);
+    }
+
+    /** 無効な航路・無効な会社・direction の無い航路・寄港地 1 つの航路は返さない */
+    public function testFindActiveRoutesSkipsInactiveAndIncomplete(): void
+    {
+        $active = $this->createRoute('対象外テスト有効', true, true, RouteDirectionEnum::Down, ['鹿児島', '名瀬']);
+        $ids    = [
+            $this->createRoute('対象外テスト航路無効', true, false, RouteDirectionEnum::Down, ['鹿児島', '名瀬']),
+            $this->createRoute('対象外テスト会社無効', false, true, RouteDirectionEnum::Down, ['鹿児島', '名瀬']),
+            $this->createRoute('対象外テスト方向なし', true, true, null, ['鹿児島', '名瀬']),
+            $this->createRoute('対象外テスト寄港地1つ', true, true, RouteDirectionEnum::Down, ['鹿児島']),
+        ];
+
+        $found = array_map(
+            static fn (ActiveRoute $r) => $r->routeId,
+            static::getContainer()->get(RouteStopRepository::class)->findActiveRoutes(),
+        );
+
+        $this->assertContains($active, $found);
+        foreach ($ids as $id) {
+            $this->assertNotContains($id, $found);
+        }
+    }
+
+    /**
+     * @param list<string> $portNames
+     */
+    private function createRoute(string $name, bool $companyActive, bool $routeActive, ?RouteDirectionEnum $direction, array $portNames): int
+    {
+        $company = (new FerryCompany())->setName($name)->setActive($companyActive);
+        $this->em->persist($company);
+        $route = (new Route())
+            ->setFerryCompany($company)
+            ->setName($name)
+            ->setDestinationPort(end($portNames) ?: null)
+            ->setDirection($direction)
+            ->setActive($routeActive);
+        $this->em->persist($route);
+        foreach ($portNames as $i => $portName) {
+            $port = $this->em->getRepository(Port::class)->findOneBy(['name' => $portName]);
+            $this->assertNotNull($port);
+            $this->em->persist((new RouteStop())->setRoute($route)->setPort($port)->setStopOrder($i + 1));
+        }
+        $this->em->flush();
+        $this->companyIds[] = (int) $company->getId();
+        $id                 = (int) $route->getId();
+        $this->em->clear();
+
+        return $id;
     }
 
     /**
