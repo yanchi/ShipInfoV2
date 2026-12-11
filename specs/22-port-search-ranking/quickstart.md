@@ -15,7 +15,7 @@ make test-php
 2. `/ports/naze` を開く：下りの前後の港が 2 行（鹿児島〜那覇・鹿児島〜平土野）出ている。「名瀬港とも呼ばれます」は出ない（呼び名に入っている）
 3. `/ports/kametoku` を開く：「亀徳新港とも呼ばれます」が出る
 4. `/ports/hetono` を開く：会社が奄美海運だけで「（奄美海運）」になっている
-5. 開発者ツールで幅 375px にし、`/ports/kagoshima` の案内文が 6 行以内で、日付ボタンが最初の画面に見えている
+5. 開発者ツールで 375×667 にし、`/ports/kagoshima` と `/ports/naze` の両方で、案内文が 6 行以内で、日付ボタンが最初の画面に見えている
 6. 各ページのソースで `application/ld+json` を確かめる（contracts/structured-data.md の表）
 7. `/ports/xxx` が 404 で、`application/ld+json` が無い
 
