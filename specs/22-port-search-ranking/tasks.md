@@ -74,10 +74,10 @@
 
 ## Phase 6: Polish
 
-- [ ] T029 [P] CLAUDE.md：「重要な設計決定」に 1 行足す：港のページの案内文・前後の港は航路・寄港地・港のデータから作る（`PortGuideBuilder`。手で書いた文は持たない）、パンくずは Controller の `breadcrumbs` から画面と JSON-LD の両方を出す（specs/22-port-search-ranking）
-- [ ] T030 quickstart.md の「ローカルで確かめる」を実行する。開発者ツールで 375×667（iPhone SE）にして、`/ports/kagoshima`（案内文がいちばん長い）と `/ports/naze`（前後の港が 4 行でいちばん多い）の両方で、案内文の `p` が 6 行以内で、`nav.date-nav` がスクロールしないで見えること（SC-007）。見えないなら、前後の港の `ul` を 1 方向 1 行に詰めるか、行き先・乗り場の文を短くする
-- [ ] T031 `grep -rn "運行" app/templates` で、増えたのが説明文の「運航（運行）」だけであることを確かめる（SC-006）
-- [ ] T032 `make test-php`・`make phpstan`・`make cs-php`・`make lint-php`・`make verify-prod` を通してコミット
+- [X] T029 [P] CLAUDE.md：「重要な設計決定」に 1 行足す：港のページの案内文・前後の港は航路・寄港地・港のデータから作る（`PortGuideBuilder`。手で書いた文は持たない）、パンくずは Controller の `breadcrumbs` から画面と JSON-LD の両方を出す（specs/22-port-search-ranking）
+- [X] T030 quickstart.md の「ローカルで確かめる」を実行する。開発者ツールで 375×667（iPhone SE）にして、`/ports/kagoshima`（案内文がいちばん長い）と `/ports/naze`（前後の港が 4 行でいちばん多い）の両方で、案内文の `p` が 6 行以内で、`nav.date-nav` がスクロールしないで見えること（SC-007）。見えないなら、前後の港の `ul` を 1 方向 1 行に詰めるか、行き先・乗り場の文を短くする
+- [X] T031 `grep -rn "運行" app/templates` で、増えたのが説明文の「運航（運行）」だけであることを確かめる（SC-006）
+- [X] T032 `make test-php`・`make phpstan`・`make cs-php`・`make lint-php`・`make verify-prod` を通してコミット
 
 公開後の確認（リッチリザルト テスト・URL 検査・6 週間後の比較）は quickstart.md の「公開後に確かめる」「効果の比べ方」で行う（このタスクの外）。
 
