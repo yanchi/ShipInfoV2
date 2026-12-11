@@ -8,6 +8,7 @@ use App\Enum\RouteDirectionEnum;
 use App\Repository\RouteStopRepository;
 use App\View\ActiveRoute;
 use App\View\PortGuide;
+use App\View\PortNeighbor;
 
 /**
  * 港のページの案内文の材料を、航路・寄港地・港のデータから作る（specs/22-port-search-ranking research R2〜R7）。
@@ -31,6 +32,7 @@ class PortGuideBuilder
             companies: array_map(static fn (FerryCompany $c) => $c->getName(), $this->companies($own)),
             boardingPlaces: $boardingPlaces,
             aliases: $this->aliases($port, array_column($boardingPlaces, 'place')),
+            neighbors: $this->neighbors($portId, $own, $departurePorts),
         );
     }
 
@@ -146,6 +148,52 @@ class PortGuideBuilder
                 }
             }
             $result[] = $alias;
+        }
+
+        return $result;
+    }
+
+    /**
+     * 航路ごとのひとつ前・ひとつ先の港。同じ (方向, 前, 次) は 1 つに、並びは 下り → 上り、同じ方向は route id の順（research R7）。
+     *
+     * @param list<ActiveRoute> $routes
+     * @param list<Port>        $departurePorts
+     *
+     * @return list<PortNeighbor>
+     */
+    private function neighbors(int $portId, array $routes, array $departurePorts): array
+    {
+        $pageIds = array_map(static fn (Port $p) => (int) $p->getId(), $departurePorts);
+        $result  = [];
+        foreach (RouteDirectionEnum::cases() as $direction) {
+            $seen = [];
+            foreach ($routes as $route) {
+                if ($route->direction !== $direction) {
+                    continue;
+                }
+                $i        = (int) self::indexOf($route, $portId);
+                $previous = $route->ports[$i - 1] ?? null;
+                $next     = $route->ports[$i + 1] ?? null;
+                // 前と次が同じ港になるデータでも 1 回だけ（spec の Edge Cases）
+                if ($previous !== null && $next !== null && $previous->getId() === $next->getId()) {
+                    $next = null;
+                }
+                if ($previous === null && $next === null) {
+                    continue;
+                }
+                $key = ($previous?->getId() ?? 0) . '-' . ($next?->getId() ?? 0);
+                if (isset($seen[$key])) {
+                    continue;
+                }
+                $seen[$key] = true;
+                $result[]   = new PortNeighbor(
+                    $direction,
+                    $previous,
+                    $next,
+                    $previous !== null && \in_array((int) $previous->getId(), $pageIds, true),
+                    $next !== null && \in_array((int) $next->getId(), $pageIds, true),
+                );
+            }
         }
 
         return $result;

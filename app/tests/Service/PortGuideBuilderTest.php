@@ -7,6 +7,8 @@ use App\Entity\Port;
 use App\Enum\RouteDirectionEnum;
 use App\Service\PortGuideBuilder;
 use App\View\ActiveRoute;
+use App\View\PortGuide;
+use App\View\PortNeighbor;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -128,15 +130,76 @@ class PortGuideBuilderTest extends TestCase
         $this->assertTrue($guide->hasSingleSharedBoardingPlace());
     }
 
+    public function testNeighborsKametoku(): void
+    {
+        $this->assertSame([
+            ['down', '名瀬', '和泊'],
+            ['up', '和泊', '名瀬'],
+        ], $this->neighborSummary($this->build('亀徳')));
+    }
+
+    /** 名瀬は航路ごとに前後が違う。マルエーとマリックスの同じ寄港順は 1 つにまとまる */
+    public function testNeighborsNaze(): void
+    {
+        $this->assertSame([
+            ['down', '鹿児島', '亀徳'],
+            ['down', '喜界', '古仁屋'],
+            ['up', '亀徳', '鹿児島'],
+            ['up', '古仁屋', '喜界'],
+        ], $this->neighborSummary($this->build('名瀬')));
+    }
+
+    /** 始発・終点の側は null */
+    public function testNeighborsKagoshima(): void
+    {
+        $this->assertSame([
+            ['down', null, '名瀬'],
+            ['down', null, '喜界'],
+            ['up', '名瀬', null],
+            ['up', '喜界', null],
+        ], $this->neighborSummary($this->build('鹿児島')));
+    }
+
+    /** 出発港の一覧に無い港は HasPage が false */
+    public function testNeighborHasPage(): void
+    {
+        $departures = array_values(array_filter($this->ports, static fn (Port $p) => $p->getName() !== '那覇'));
+        $neighbors  = (new PortGuideBuilder())->build($this->ports['本部'], $this->routes, $departures)->neighbors;
+
+        $this->assertSame('那覇', $neighbors[0]->next?->getName());
+        $this->assertFalse($neighbors[0]->nextHasPage);
+        $this->assertTrue($neighbors[0]->previousHasPage);
+    }
+
+    /** 前と次が同じ港になるデータでも、その港は 1 回だけ（次の側を出さない） */
+    public function testNeighborSamePortOnBothSides(): void
+    {
+        $route = $this->route(9, RouteDirectionEnum::Down, $this->company(9, '往復テスト'), ['名瀬', '喜界', '名瀬']);
+        $guide = (new PortGuideBuilder())->build($this->ports['喜界'], [$route], array_values($this->ports));
+
+        $this->assertSame([['down', '名瀬', null]], $this->neighborSummary($guide));
+    }
+
     public function testIslandName(): void
     {
         $this->assertSame('奄美大島', PortGuideBuilder::islandName($this->ports['名瀬']));
         $this->assertSame('鹿児島', PortGuideBuilder::islandName($this->ports['鹿児島']));
     }
 
-    private function build(string $name): \App\View\PortGuide
+    private function build(string $name): PortGuide
     {
         return (new PortGuideBuilder())->build($this->ports[$name], $this->routes, array_values($this->ports));
+    }
+
+    /**
+     * @return list<array{0: string, 1: ?string, 2: ?string}>
+     */
+    private function neighborSummary(PortGuide $guide): array
+    {
+        return array_map(
+            static fn (PortNeighbor $n) => [$n->direction->value, $n->previous?->getName(), $n->next?->getName()],
+            $guide->neighbors,
+        );
     }
 
     private function company(int $id, string $name): FerryCompany

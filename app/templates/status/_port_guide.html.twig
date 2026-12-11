@@ -25,5 +25,30 @@
             {{ guide.aliases|join('・') }}とも呼ばれます。
         {%- endif -%}
     </p>
+    {#- 同じ航路のひとつ前・ひとつ先の港（FR-008〜FR-011）。港のページが無い港はリンクにしない（FR-009） -#}
+    {% if guide.neighbors is not empty %}
+        <ul class="port-neighbors list-unstyled mb-0">
+            {% for n in guide.neighbors %}
+                <li>
+                    {{- labels[n.direction.value] }}：
+                    {%- if n.previous -%}
+                        {%- if n.previousHasPage -%}
+                            <a href="{{ path('app_status_port', {slug: n.previous.slug}) }}">← {{ n.previous.displayName }}</a>
+                        {%- else -%}
+                            ← {{ n.previous.displayName }}
+                        {%- endif -%}
+                    {%- endif -%}
+                    {%- if n.previous and n.next %}｜{% endif -%}
+                    {%- if n.next -%}
+                        {%- if n.nextHasPage -%}
+                            <a href="{{ path('app_status_port', {slug: n.next.slug}) }}">{{ n.next.displayName }} →</a>
+                        {%- else -%}
+                            {{ n.next.displayName }} →
+                        {%- endif -%}
+                    {%- endif -%}
+                </li>
+            {% endfor %}
+        </ul>
+    {% endif %}
 </section>
 {% endif %}

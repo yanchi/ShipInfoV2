@@ -48,12 +48,12 @@
 **Goal**: 航路ごとのひとつ前・ひとつ先の港へのリンクを案内文の下に出す（FR-008〜FR-012）
 **Independent Test**: `/ports/kametoku` に下り・上りの前後の港のリンクがあり、`/ports/naze` の下りは 2 行、`/ports/kagoshima` は「→」側だけ
 
-- [ ] T016 [P] [US2] app/src/View/PortNeighbor.php（新規）：`final readonly class PortNeighbor`。`RouteDirectionEnum $direction`・`?Port $previous`・`?Port $next`・`bool $previousHasPage`・`bool $nextHasPage`
-- [ ] T017 [US2] app/src/Service/PortGuideBuilder.php：`neighbors` を作る（research R7）。`$port` を含む航路ごとに (方向, 前, 次) を作り、(方向, 前の id, 次の id) が同じものは 1 つに。並びは 下り → 上り、同じ方向の中は route id の順。前も次も無いものは作らない。`*HasPage` は `$departurePorts` に含まれるか
-- [ ] T018 [US2] app/tests/Service/PortGuideBuilderTest.php：(1) 亀徳：下り「前：名瀬 次：和泊」・上り「前：和泊 次：名瀬」、(2) 名瀬：下りが 2 つ（鹿児島〜那覇の「鹿児島／亀徳」と鹿児島〜平土野の「喜界／古仁屋」）、(3) 2 社が同じ寄港順（マルエーとマリックス）でも 1 つにまとまる、(4) 鹿児島：下りは前が null、上りは次が null、(5) 出発港の一覧に無い港は `HasPage` が false、(6) 前と次が同じ港になるデータでも、その港は 1 回だけ（次の側を出さない）
-- [ ] T019 [US2] app/templates/status/_port_guide.html.twig：`p` の下に `<ul class="port-neighbors list-unstyled mb-0">` を contracts/port-page.md の形で足す。`li` は「下り：」「上り：」で始め、前は `← <呼び名>`、次は `<呼び名> →`、間は「｜」。片方が無ければその側と「｜」を出さない。`HasPage` が false ならリンクにせず文字だけ。neighbors が空なら `ul` を出さない
-- [ ] T020 [US2] app/tests/Controller/StatusControllerTest.php：(1) 港のページの `ul.port-neighbors a` の href が正しい港のページで、文字が呼び名、(2) 始発の港で「←」側が無い、(3) 全港のリンク（`nav.port-links`）が今のまま残る、を確かめる
-- [ ] T021 [US2] `make test-php`・`make phpstan`・`make cs-php` を通してコミット
+- [X] T016 [P] [US2] app/src/View/PortNeighbor.php（新規）：`final readonly class PortNeighbor`。`RouteDirectionEnum $direction`・`?Port $previous`・`?Port $next`・`bool $previousHasPage`・`bool $nextHasPage`
+- [X] T017 [US2] app/src/Service/PortGuideBuilder.php：`neighbors` を作る（research R7）。`$port` を含む航路ごとに (方向, 前, 次) を作り、(方向, 前の id, 次の id) が同じものは 1 つに。並びは 下り → 上り、同じ方向の中は route id の順。前も次も無いものは作らない。`*HasPage` は `$departurePorts` に含まれるか
+- [X] T018 [US2] app/tests/Service/PortGuideBuilderTest.php：(1) 亀徳：下り「前：名瀬 次：和泊」・上り「前：和泊 次：名瀬」、(2) 名瀬：下りが 2 つ（鹿児島〜那覇の「鹿児島／亀徳」と鹿児島〜平土野の「喜界／古仁屋」）、(3) 2 社が同じ寄港順（マルエーとマリックス）でも 1 つにまとまる、(4) 鹿児島：下りは前が null、上りは次が null、(5) 出発港の一覧に無い港は `HasPage` が false、(6) 前と次が同じ港になるデータでも、その港は 1 回だけ（次の側を出さない）
+- [X] T019 [US2] app/templates/status/_port_guide.html.twig：`p` の下に `<ul class="port-neighbors list-unstyled mb-0">` を contracts/port-page.md の形で足す。`li` は「下り：」「上り：」で始め、前は `← <呼び名>`、次は `<呼び名> →`、間は「｜」。片方が無ければその側と「｜」を出さない。`HasPage` が false ならリンクにせず文字だけ。neighbors が空なら `ul` を出さない
+- [X] T020 [US2] app/tests/Controller/StatusControllerTest.php：(1) 港のページの `ul.port-neighbors a` の href が正しい港のページで、文字が呼び名、(2) 始発の港で「←」側が無い、(3) 全港のリンク（`nav.port-links`）が今のまま残る、を確かめる
+- [X] T021 [US2] `make test-php`・`make phpstan`・`make cs-php` を通してコミット
 
 **Checkpoint**: 港のページどうしが航路の前後でつながる
 

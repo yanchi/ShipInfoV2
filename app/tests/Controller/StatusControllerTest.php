@@ -683,6 +683,27 @@ class StatusControllerTest extends WebTestCase
         $this->assertSame($crawler->filter('section.port-guide')->html(), $up->filter('section.port-guide')->html());
     }
 
+    /** 同じ航路の前後の港へのリンク。港のページが無い港（終点だけの那覇）は文字だけ。全港のリンクは残る（FR-008〜FR-012） */
+    public function testPortNeighborLinks(): void
+    {
+        $this->createPortBoardData();
+        $crawler = $this->client->request('GET', '/ports/naze');
+
+        $items = $crawler->filter('ul.port-neighbors li');
+        $this->assertCount(1, $items, '2 社の同じ寄港順は 1 行にまとまる');
+        $this->assertSame('下り：← 鹿児島｜沖縄（那覇港） →', trim($items->text()));
+        $links = $items->filter('a');
+        $this->assertCount(1, $links);
+        $this->assertSame('/ports/kagoshima', $links->attr('href'));
+        $this->assertSame('← 鹿児島', trim($links->text()));
+        $this->assertGreaterThan(0, $crawler->filter('nav.port-links a')->count());
+
+        // 始発の港は「←」側が無い
+        $kagoshima = $this->client->request('GET', '/ports/kagoshima');
+        $this->assertSame('下り：奄美大島（名瀬港） →', trim($kagoshima->filter('ul.port-neighbors li')->text()));
+        $this->assertSame('/ports/naze', $kagoshima->filter('ul.port-neighbors a')->attr('href'));
+    }
+
     /** 全港（/ports）には案内文を出さない */
     public function testNoPortGuideOnAllPorts(): void
     {
