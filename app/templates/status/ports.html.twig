@@ -48,7 +48,7 @@
             {% if portFilter.hasSaved %}
                 <form method="post" action="{{ path('app_status_ports_filter') }}" class="d-inline">
                     <input type="hidden" name="_token" value="{{ csrf_token('port_filter') }}">
-                    <button type="submit" name="action" value="clear" class="btn btn-link btn-sm p-0 align-baseline text-secondary">保存を解除</button>
+                    <button type="submit" name="action" value="clear" class="btn btn-link btn-sm p-0 align-baseline text-body-secondary">保存を解除</button>
                 </form>
             {% endif %}
         </div>

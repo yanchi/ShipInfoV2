@@ -3,6 +3,7 @@
     :root {
         color-scheme: light;
         --v1-primary: #0073e6;
+        --v1-link: #0066cc; /* リンクの文字。#0073e6 だと薄いグレーの背景でコントラスト比 4.5 に届かない */
         --v1-text: #333;
         --v1-text-muted: #555;
         --v1-text-light: #666;
@@ -16,8 +17,8 @@
         --bs-body-font-family: "Hiragino Kaku Gothic Pro", "Yu Gothic", YuGothic, Arial, sans-serif;
         --bs-primary: var(--v1-primary);
         --bs-primary-rgb: 0, 115, 230;
-        --bs-link-color: var(--v1-primary);
-        --bs-link-color-rgb: 0, 115, 230;
+        --bs-link-color: var(--v1-link);
+        --bs-link-color-rgb: 0, 102, 204;
     }
 
     /* 共通ヘッダー（FR-022）。青い帯にサイト名とナビを中央寄せ。「各社」は <details> のドロップダウン */
@@ -62,7 +63,7 @@
     .status-badge--extra { background: #dbe9ff; color: #0b4a8b; }
     .status-badge--cancelled { background: #f8d7da; color: #721c24; }
     .status-badge--suspended { background: #e2e3e5; color: #383d41; }
-    .status-badge--muted { background: #e2e3e5; color: #6c757d; }
+    .status-badge--muted { background: #e2e3e5; color: #495057; }
     .status-badge--scheduled { background: #fff; color: var(--v1-text); border: 1px dashed #6c757d; }
 
     /* 欠航・遅延の注意書き（FR-016） */
@@ -82,6 +83,8 @@
 
     /* 異常の要約。1項目1行に収め、会社名は省略して詰める */
     .alert-item { font-size: .875rem; min-width: 0; }
+    /* 「ほか N 件」は指で押しやすい高さにする（24px 以上。Lighthouse の target-size） */
+    .alert-summary summary { padding: .375rem 0; cursor: pointer; }
 
     /* 出港済みの行（FR-008） */
     .port-entry--departed { opacity: .55; }
