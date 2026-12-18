@@ -83,6 +83,8 @@
 
     /* 異常の要約。1項目1行に収め、会社名は省略して詰める */
     .alert-item { font-size: .875rem; min-width: 0; }
+    /* 「ほか N 件」は指で押しやすい高さにする（24px 以上。Lighthouse の target-size） */
+    .alert-summary summary { padding: .375rem 0; cursor: pointer; }
 
     /* 出港済みの行（FR-008） */
     .port-entry--departed { opacity: .55; }
