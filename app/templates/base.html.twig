@@ -93,8 +93,7 @@
         {% block body %}{% endblock %}
         </main>
         <footer class="site-footer"><p class="mb-0">{{ copyright }}</p></footer>
-        {#- defer：表示を止めない（Lighthouse の render-blocking）。block javascripts に Bootstrap の JS を使うスクリプトを書くときは、DOMContentLoaded の後で動かすこと -#}
-        <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" defer></script>
+        {#- Bootstrap の JS は読み込まない（使っている部品がない。「各社」は <details>）。ドロップダウン・collapse などを使うときは bootstrap.bundle.min.js を defer で足す -#}
         {% block javascripts %}{% endblock %}
     </body>
 </html>
