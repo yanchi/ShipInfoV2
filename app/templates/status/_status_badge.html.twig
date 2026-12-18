@@ -14,7 +14,7 @@
 {%- elseif state is not null and state.value == 'no_info' -%}
     <span class="status-badge status-badge--muted">？ 情報なし</span>
 {%- elseif (state is not null and state.value == 'no_service') or (status is not null and status.value == 'no_service') -%}
-    <span class="status-none text-secondary">— 便なし</span>
+    <span class="status-none text-body-secondary">— 便なし</span>
 {%- elseif status is null -%}
     <span class="status-badge status-badge--muted">？ 情報なし</span>
 {%- elseif status.value == 'operating' -%}

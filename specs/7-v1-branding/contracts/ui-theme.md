@@ -31,7 +31,8 @@
 
 | 変数 | 値 | 用途 |
 |---|---|---|
-| `--v1-primary` | `#0073e6` | ヘッダーの帯、見出しの下線、リンク（`--bs-primary`・`--bs-link-color` にも入れる） |
+| `--v1-primary` | `#0073e6` | ヘッダーの帯、見出しの下線（`--bs-primary` にも入れる） |
+| `--v1-link` | `#0066cc` | リンクの文字（`--bs-link-color` に入れる）。`#0073e6` は `#f4f4f9`・`#f8f8f9` の上でコントラスト比 4.5 に届かないので少し濃くする |
 | `--v1-text` | `#333` | 本文（`--bs-body-color`） |
 | `--v1-text-muted` | `#555` | 補足 |
 | `--v1-text-light` | `#666` | 「情報なし」の表示 |
@@ -82,10 +83,10 @@
 | 条件付・遅延 | ▲ 条件付・遅延 | `status-badge status-badge--delayed` | `#fff3cd` | `#856404` |
 | 欠航 | ✗ 欠航 | `status-badge status-badge--cancelled` | `#f8d7da` | `#721c24` |
 | 運休 | ■ 運休 | `status-badge status-badge--suspended` | `#e2e3e5` | `#383d41` |
-| 情報なし | ？ 情報なし | `status-badge status-badge--muted` | `#e2e3e5` | `#6c757d` |
-| 不明 | ？ 不明 | `status-badge status-badge--muted` | `#e2e3e5` | `#6c757d` |
+| 情報なし | ？ 情報なし | `status-badge status-badge--muted` | `#e2e3e5` | `#495057` |
+| 不明 | ？ 不明 | `status-badge status-badge--muted` | `#e2e3e5` | `#495057` |
 | 運航予定 | ○ 運航予定 | `status-badge status-badge--scheduled` | 白、`1px dashed #6c757d` の枠 | `#333` |
-| 便なし | — 便なし | `status-none text-secondary`（今のまま） | なし | 灰色 |
+| 便なし | — 便なし | `status-none text-body-secondary` | なし | 灰色（`text-secondary` は背景 `#f4f4f9` でコントラスト比 4.5 に届かない） |
 
 - Bootstrap の `.badge` クラスは付けない
 - V1 の「寄港地変更（青）」「スケジュール変更（紫）」は V2 にステータスが無いので作らない（research R3）
@@ -117,6 +118,10 @@
 ```
 
 背景 `#333`・白文字・中央・`padding: 1rem 0`・`margin-top: 2rem`。768px 以下で `font-size: .8rem`。
+
+## 本文の囲み
+
+各ページの `{% block body %}` は `base.html.twig` で `<main>` に囲む（ヘッダー・最終確認時刻・パンくず・フッターは外）。
 
 ## 幅
 
