@@ -2030,6 +2030,192 @@ def test_future_voyage_line_status_ignores_port_notices(db_session, marue_with_p
         assert row["status_detail"]
 
 
+# ---------------------------------------------------------------------------
+# 先の便の、詳細ページが1便だけの告知の抜港（specs/23-marue-future-voyage-skip）
+# ---------------------------------------------------------------------------
+
+NOW_1220 = datetime(2026, 12, 20, 16, 41)
+AKEBONO_29733 = (
+    "https://www.aline-ferry.com/status/route-kagoshima/ferry-akebono/29733/"
+)
+NAMINOUE_29342 = (
+    "https://www.aline-ferry.com/status/route-kagoshima/ferry-naminoue/29342/"
+)
+SKIP_1221 = "※港内状況不良が予想される為、亀徳港には寄港いたしません"
+
+
+def searches_1220() -> dict[tuple[str, str, str], str]:
+    """あけぼのの 12/19 鹿児島発下り（今の便）の 12/20 ぶんと、12/21 那覇発上り（先の便）の検索結果。"""
+    return {
+        **_voyage_searches(
+            "フェリーあけぼの",
+            {
+                NAZE: "2026年12月20日 05:50",
+                KAMETOKU: "2026年12月20日 09:40",
+                WADOMARI: "2026年12月20日 12:00",
+                YORON: "2026年12月20日 14:10",
+                MOTOBU: "2026年12月20日 17:10",
+            },
+            NAHA,
+            "2026年12月20日",
+            "2026年12月20日 19:00",
+        ),
+        **_voyage_searches(
+            "フェリーあけぼの",
+            {
+                NAHA: "2026年12月21日 07:00",
+                MOTOBU: "2026年12月21日 09:20",
+                YORON: "2026年12月21日 12:10",
+                WADOMARI: "2026年12月21日 14:40",
+                KAMETOKU: "2026年12月21日 17:00",
+                NAZE: "2026年12月21日 21:20",
+            },
+            KAGOSHIMA,
+            "2026年12月21日",
+            "2026年12月22日 08:30",
+        ),
+    }
+
+
+def run_1220(db_session, company_id, *, kagoshima=None, detail=None):
+    """2026-12-20 16:41 ごろの鹿児島航路ページとあけぼのの詳細ページ（h4 は 12/21 上り便だけ）で動かす。"""
+    mock_search(searches_1220())
+    resp_mock.add(
+        resp_mock.GET,
+        KAGOSHIMA_URL,
+        body=kagoshima or read_fixture("marue/kagoshima_20261220.html"),
+    )
+    resp_mock.add(
+        resp_mock.GET,
+        AKEBONO_29733,
+        body=detail or read_fixture("marue/ship_detail_akebono_20261220b.html"),
+    )
+    resp_mock.add(
+        resp_mock.GET,
+        NAMINOUE_29342,
+        body=read_fixture("marue/ship_detail_normal.html"),
+    )
+    scraper = MarueFerry(db_session, company_id)
+    with structlog.testing.capture_logs() as logs, fixed_now(NOW_1220):
+        scraper.parse(scraper.fetch())
+        departures = scraper.parse_departures()
+    assert not [log for log in logs if log["event"] == "ship_detail_fetch_failed"]
+    return departures
+
+
+def up_1221(db_session, company, ports, departures):
+    _, up = routes_of(db_session, company)
+    return {
+        name: find(departures, up, ports[name], date(2026, 12, 21)) for name in UP_PORTS
+    }
+
+
+@resp_mock.activate
+def test_future_voyage_gets_skip_announced_for_that_voyage(
+    db_session, marue_with_ports
+):
+    """SC-001：詳細ページが 12/21 上り便だけの告知 → 先の便の亀徳だけ抜港、ほかは条件付・遅延のまま。"""
+    company, ports = marue_with_ports
+
+    rows = up_1221(db_session, company, ports, run_1220(db_session, company.id))
+
+    assert rows["亀徳"]["status"] == OperationStatusEnum.skipped
+    assert "寄港いたしません" in rows["亀徳"]["status_detail"]
+    assert rows["亀徳"]["scheduled_departure_at"] == datetime(2026, 12, 21, 17, 0)
+    for name in ["那覇", "本部", "与論", "和泊", "名瀬"]:
+        assert rows[name]["status"] == OperationStatusEnum.delayed, name
+        assert rows[name]["status_detail"]
+
+
+@resp_mock.activate
+def test_future_voyage_skip_needs_single_voyage_in_body(db_session, marue_with_ports):
+    """本文にほかの日付・方向の便が出てくる → どの便の話か分からないので抜港にしない（条件付のまま）。"""
+    company, ports = marue_with_ports
+    detail = read_fixture("marue/ship_detail_akebono_20261220b.html").replace(
+        f"<p>{SKIP_1221}",
+        f"<p>12月23日(水)鹿児島新港発/下り便も運航遅延となります。</p><p>{SKIP_1221}",
+    )
+    assert detail != read_fixture("marue/ship_detail_akebono_20261220b.html")
+
+    rows = up_1221(
+        db_session, company, ports, run_1220(db_session, company.id, detail=detail)
+    )
+
+    assert all(r["status"] == OperationStatusEnum.delayed for r in rows.values())
+
+
+@resp_mock.activate
+def test_future_voyage_skip_needs_heading_on_same_date(db_session, marue_with_ports):
+    """見出しの便の日付が先の便の始発港の出港日と違う → 抜港にしない。"""
+    company, ports = marue_with_ports
+    detail = read_fixture("marue/ship_detail_akebono_20261220b.html").replace(
+        "■12月21日（月）上り便", "■12月22日（火）上り便"
+    )
+    assert detail != read_fixture("marue/ship_detail_akebono_20261220b.html")
+
+    rows = up_1221(
+        db_session, company, ports, run_1220(db_session, company.id, detail=detail)
+    )
+
+    assert all(r["status"] == OperationStatusEnum.delayed for r in rows.values())
+
+
+@resp_mock.activate
+def test_future_voyage_skip_needs_single_heading_line(db_session, marue_with_ports):
+    """見出しに便の行が2つ → 抜港にしない。"""
+    company, ports = marue_with_ports
+    detail = read_fixture("marue/ship_detail_akebono_20261220b.html").replace(
+        "■12月21日（月）上り便…運航遅延と条件付き運航",
+        "■12月21日（月）上り便…運航遅延と条件付き運航<br />■12月23日（水）下り便…運航遅延",
+    )
+    assert detail != read_fixture("marue/ship_detail_akebono_20261220b.html")
+
+    rows = up_1221(
+        db_session, company, ports, run_1220(db_session, company.id, detail=detail)
+    )
+
+    assert all(r["status"] == OperationStatusEnum.delayed for r in rows.values())
+
+
+@resp_mock.activate
+def test_future_voyage_skip_not_over_cancelled_line(db_session, marue_with_ports):
+    """便が欠航（行1つなのでタグ）→ 全港欠航。抜港にしない。"""
+    company, ports = marue_with_ports
+    kagoshima, n = re.subn(
+        r'<span class="tag-conditionally">条件付運航</span>\s*<span class="tag-delay">運航遅延</span>',
+        '<span class="tag-canceled">欠航</span>',
+        read_fixture("marue/kagoshima_20261220.html"),
+    )
+    assert n == 1
+
+    rows = up_1221(
+        db_session,
+        company,
+        ports,
+        run_1220(db_session, company.id, kagoshima=kagoshima),
+    )
+
+    assert all(r["status"] == OperationStatusEnum.cancelled for r in rows.values())
+
+
+@resp_mock.activate
+def test_future_voyage_skip_needs_excerpt_line(db_session, marue_with_ports):
+    """抜粋にその便の行が無い → 詳細ページに抜港があっても運航予定のまま（FR-003）。"""
+    company, ports = marue_with_ports
+    kagoshima = read_fixture("marue/kagoshima_20261220.html").replace(
+        "■12月21日（月）上り便…運航遅延と条件付き運航", "運航状況をご確認ください。"
+    )
+
+    rows = up_1221(
+        db_session,
+        company,
+        ports,
+        run_1220(db_session, company.id, kagoshima=kagoshima),
+    )
+
+    assert all(r["status"] is None for r in rows.values())
+
+
 @resp_mock.activate
 def test_future_voyage_without_line_stays_scheduled(db_session, marue_with_ports):
     """SC-004：抜粋に行の無い先の便は運航予定のまま（status・status_detail ともに None）。"""
