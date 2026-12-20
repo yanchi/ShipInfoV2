@@ -252,6 +252,11 @@ class StatusControllerTest extends WebTestCase
         $this->assertCount(1, $row->filter('.status-warning'));
         $this->assertCount(1, $crawler->filter(".alert-summary a[href=\"#{$anchor}\"]"));
         $this->assertStringContainsString('≫ 抜港', $crawler->filter(".alert-summary a[href=\"#{$anchor}\"]")->text());
+        // 船は寄らないので時刻は出さない（25-skipped-no-times）
+        $entry = $row->filter('.port-entry--skipped');
+        $this->assertStringNotContainsString('05:50発', $entry->text());
+        $this->assertStringNotContainsString('着', $entry->text());
+        $this->assertStringContainsString('港別テスト丸', $entry->text());
     }
 
     /** 臨時便は港別ページに ◆ 臨時便 で出て、注意書きも付く。異常の要約にも入る（12-marue-extra-voyages US1・FR-005） */
@@ -1960,7 +1965,8 @@ class StatusControllerTest extends WebTestCase
         $em->persist($this->makeDeparture($routes[1], $ports['鹿児島'], clone $today, '', OperationStatusEnum::NoService, null));
         $em->persist($this->makeDeparture($routes[0], $ports['名瀬'], (clone $today)->modify('+3 days'), '港別テスト丸', null, (clone $today)->modify('+3 days')->setTime(5, 50)));
         if ($tomorrowStatus !== null) {
-            $em->persist($this->makeDeparture($routes[0], $ports['名瀬'], (clone $today)->modify('+1 day'), '港別テスト丸', $tomorrowStatus, (clone $today)->modify('+1 day')->setTime(5, 50)));
+            $em->persist($this->makeDeparture($routes[0], $ports['名瀬'], (clone $today)->modify('+1 day'), '港別テスト丸', $tomorrowStatus, (clone $today)->modify('+1 day')->setTime(5, 50))
+                ->setScheduledArrivalAt((clone $today)->modify('+2 days')->setTime(8, 0)));
         }
 
         $em->persist($other);

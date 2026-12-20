@@ -30,6 +30,14 @@ class OperationStatusEnumTest extends TestCase
         $this->assertSame($irregular, $status->isIrregular());
     }
 
+    /** 抜港だけ時刻を出さない（25-skipped-no-times） */
+    public function testShowsTimes(): void
+    {
+        foreach (OperationStatusEnum::cases() as $status) {
+            $this->assertSame($status !== OperationStatusEnum::Skipped, $status->showsTimes(), $status->value);
+        }
+    }
+
     public function testIrregularCasesMatchIsIrregular(): void
     {
         $expected = array_values(array_filter(
