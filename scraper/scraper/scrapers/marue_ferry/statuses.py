@@ -239,14 +239,26 @@ class StatusesMixin(MarueState):
                     status, detail = self._future_voyage_status(
                         row.ship_name, ships, route_id, port_id, row
                     )
+                departure_at, arrival_at = row.departure_at, row.arrival_at
+                if status not in (
+                    None,
+                    OperationStatusEnum.cancelled,
+                    OperationStatusEnum.suspended,
+                    OperationStatusEnum.no_service,
+                    OperationStatusEnum.skipped,
+                ):
+                    # 書き込む時刻だけ詳細ページの時刻にする（便の判定は便検索の時刻のまま。24 R2）
+                    departure_at, arrival_at = self._detail_times(
+                        row.ship_name, route_id, port_id, d, row
+                    )
                 records.append(
                     {
                         **base,
                         "ship_name": row.ship_name,
                         "status": status,
                         "status_detail": detail,
-                        "scheduled_departure_at": row.departure_at,
-                        "scheduled_arrival_at": row.arrival_at,
+                        "scheduled_departure_at": departure_at,
+                        "scheduled_arrival_at": arrival_at,
                         "operated_by_company_id": None,
                     }
                 )

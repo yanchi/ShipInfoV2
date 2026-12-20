@@ -20,6 +20,7 @@ from scraper.scrapers.marue_ferry.common import (
     ShipInfo,
     RecordedVoyage,
     ExtraParse,
+    AnnouncedVoyage,
 )
 from scraper.scrapers.routes import AMAMI_ROUTE_ORIGINS
 from scraper.utils.port_notice import (
@@ -56,8 +57,8 @@ class MarueState(TwoWayScraper):
     _extra_voyages: dict[str, ExtraParse | None]
     _parse_now: datetime
     _notices: dict[str, list[PortNotice]]
-    # 船名 → 詳細ページの告知の便 ((始発港の出港日, 方向), 本文の抜港 port_id → 文)。便が1つと言えなければ None
-    _announced: dict[str, tuple[tuple[date, str], dict[int, str]] | None]
+    # 船名 → 詳細ページの告知の便。便が1つと言えなければ None
+    _announced: dict[str, AnnouncedVoyage | None]
     _current_voyage: dict[str, tuple[int, datetime]]
 
     def __init__(self, session, company_id: int) -> None:
