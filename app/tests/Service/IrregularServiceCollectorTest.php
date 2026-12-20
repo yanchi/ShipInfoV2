@@ -7,6 +7,7 @@ use App\Entity\FerryCompany;
 use App\Entity\OperationStatus;
 use App\Entity\Port;
 use App\Entity\Route;
+use App\Entity\RouteStop;
 use App\Enum\OperationStatusEnum;
 use App\Enum\RouteDirectionEnum;
 use App\Repository\DepartureStatusRepository;
@@ -143,8 +144,30 @@ class IrregularServiceCollectorTest extends TestCase
         $missing   = $this->collector->build([], [$port]);
         $noService = $this->collector->build([$this->operation($this->route, '2026-10-07', OperationStatusEnum::NoService)], [$port]);
 
-        $this->assertSame('情報なし（途中の港に変更あり）', $missing[0]->statusText());
-        $this->assertSame('情報なし（途中の港に変更あり）', $noService[0]->statusText());
+        // 寄港地が分からないので、全港とは言えない（26-mail-status-from-ports）
+        $this->assertSame('途中の港に変更あり（欠航）', $missing[0]->statusText());
+        $this->assertSame('途中の港に変更あり（欠航）', $noService[0]->statusText());
+    }
+
+    /** 行なし・便なしの日は港の状態から作る。出発港が全部同じ状態ならその状態（26-mail-status-from-ports） */
+    public function testStatusTextFromPortsWhenRouteRowMissing(): void
+    {
+        foreach (['鹿児島', '名瀬', '那覇'] as $i => $name) {
+            $this->route->getStops()->add((new RouteStop())->setRoute($this->route)->setPort((new Port())->setName($name))->setStopOrder($i + 1));
+        }
+        $d = fn (string $port, OperationStatusEnum $status) => $this->departure($this->route, '2026-12-21', $port, $status);
+
+        $cases = [
+            '出発港が全部欠航'       => [[$d('鹿児島', OperationStatusEnum::Cancelled), $d('名瀬', OperationStatusEnum::Cancelled)], '欠航'],
+            '一部の港だけ欠航'       => [[$d('名瀬', OperationStatusEnum::Cancelled)], '途中の港に変更あり（欠航）'],
+            '条件付と抜港（重い順）' => [[$d('名瀬', OperationStatusEnum::Skipped), $d('鹿児島', OperationStatusEnum::Delayed)], '途中の港に変更あり（条件付・遅延、抜港）'],
+            '欠航と臨時便'           => [[$d('名瀬', OperationStatusEnum::Extra), $d('鹿児島', OperationStatusEnum::Cancelled)], '途中の港に変更あり（欠航、臨時便）'],
+        ];
+        foreach ($cases as $label => [$departures, $expected]) {
+            $items = $this->collector->build([], $departures);
+            $this->assertCount(1, $items, $label);
+            $this->assertSame($expected, $items[0]->statusText(), $label);
+        }
     }
 
     /** 臨時便の行（Extra）だけの日も通知の対象に入る（12-marue-extra-voyages US4） */
@@ -172,7 +195,7 @@ class IrregularServiceCollectorTest extends TestCase
             'Extra と条件付が混ざる'   => [[$this->operation($this->route, '2026-10-28', OperationStatusEnum::Operating)], [$extra('那覇'), $this->departure($this->route, '2026-10-28', '名瀬', OperationStatusEnum::Delayed)], 'スケジュール変更（途中の港に変更あり）'],
             '通常運航・Extra と欠航'   => [[$this->operation($this->route, '2026-10-28', OperationStatusEnum::Operating)], [$extra('那覇'), $this->departure($this->route, '2026-10-28', '名瀬', OperationStatusEnum::Cancelled)], 'スケジュール変更（途中の港に変更あり）'],
             '通常運航・Cancelled だけ' => [[$this->operation($this->route, '2026-10-28', OperationStatusEnum::Operating)], [$this->departure($this->route, '2026-10-28', '名瀬', OperationStatusEnum::Cancelled)], '通常運航（途中の港に変更あり）'],
-            '行なし・Extra と欠航'     => [[], [$extra('那覇'), $this->departure($this->route, '2026-10-28', '名瀬', OperationStatusEnum::Cancelled)], '情報なし（途中の港に変更あり）'],
+            '行なし・Extra と欠航'     => [[], [$extra('那覇'), $this->departure($this->route, '2026-10-28', '名瀬', OperationStatusEnum::Cancelled)], '途中の港に変更あり（欠航、臨時便）'],
         ];
 
         foreach ($cases as $label => [$operations, $departures, $expected]) {
