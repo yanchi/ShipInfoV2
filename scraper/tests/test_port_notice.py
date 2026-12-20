@@ -54,12 +54,41 @@ def test_body_is_taken_up_to_boilerplate():
     ]
 
 
-def test_excerpt_only_when_boilerplate_marker_missing():
+def test_body_is_taken_to_the_end_when_boilerplate_marker_missing():
+    """定型の注意書きが無いページは status-archive の終わりまで読む。"""
     html = (
         "<div class='status-archive'><h4>見出し</h4><p>和泊港は条件付寄港。</p></div>"
+        "<p>外の段落</p>"
     )
-    assert extract_notice_text("抜粋", html) == "抜粋"
+    assert extract_notice_text("抜粋", html) == "抜粋\n和泊港は条件付寄港。"
     assert extract_notice_text("抜粋", None) == "抜粋"
+
+
+def test_excerpt_only_when_detail_has_no_heading():
+    html = "<div class='status-archive'><p>和泊港は条件付寄港。</p></div>"
+    assert extract_notice_text("抜粋", html) == "抜粋"
+
+
+def test_skip_ports_on_detail_page_without_boilerplate_20261220(resolver):
+    """保存版 2026-12-20：あけぼの 12/19 鹿児島発下りは亀徳・和泊・与論・本部が抜港、名瀬が条件付。
+
+    この日の詳細ページには定型の注意書き（「台風の影響や」）が無い。
+    """
+    html = read_fixture("marue/ship_detail_akebono_20261220.html")
+    assert "台風の影響や" not in html
+    text = extract_notice_text(
+        "■12月19日（土）下り便…スケジュール変更と条件付き運航", html
+    )
+
+    notices = _names(extract_port_notices(text, resolver), resolver)
+
+    assert {name: n.kind for name, n in notices.items()} == {
+        "亀徳": "skip",
+        "和泊": "skip",
+        "与論": "skip",
+        "本部": "skip",
+        "名瀬": "conditional",
+    }
 
 
 @pytest.mark.parametrize(
