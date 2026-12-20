@@ -12,6 +12,18 @@ use App\Enum\OperationStatusEnum;
  */
 final readonly class IrregularService
 {
+    /** 「途中の港に変更あり（…）」に並べる順（重いものから） */
+    private const array ORDER = [
+        'cancelled'  => 0,
+        'suspended'  => 1,
+        'delayed'    => 2,
+        'skipped'    => 3,
+        'extra'      => 4,
+        'unknown'    => 5,
+        'operating'  => 6,
+        'no_service' => 7,
+    ];
+
     /**
      * @param list<IrregularPort> $ports 出港予定時刻順（時刻なしは最後）
      */
@@ -66,7 +78,44 @@ final readonly class IrregularService
             return $head . '（途中の港に変更あり）';
         }
 
-        return '情報なし（途中の港に変更あり）';
+        return $this->statusTextFromPorts();
+    }
+
+    /**
+     * 航路×日付の行が無い・便なしの日（明日以降、前日に始発港を出た便が途中の港を出る日）は、港の状態から作る（26-mail-status-from-ports）。
+     * 航路の出発港（終点を除く寄港地）が全部載っていて全部同じ状態ならその状態、それ以外は「途中の港に変更あり（状態、状態）」
+     */
+    private function statusTextFromPorts(): string
+    {
+        $statuses = [];
+        foreach ($this->ports as $port) {
+            $statuses[$port->status->value] = $port->status;
+        }
+        usort($statuses, static fn (OperationStatusEnum $a, OperationStatusEnum $b): int => self::ORDER[$a->value] <=> self::ORDER[$b->value]);
+
+        if (\count($statuses) === 1 && $statuses[0] !== OperationStatusEnum::Extra && $this->coversAllDeparturePorts()) {
+            return $statuses[0]->label();
+        }
+
+        return '途中の港に変更あり（' . implode('、', array_map(static fn (OperationStatusEnum $s): string => $s->label(), $statuses)) . '）';
+    }
+
+    /** 航路の出発港（寄港地のうち終点を除く）が全部、載っている港にあるか。寄港地が無ければ false */
+    private function coversAllDeparturePorts(): bool
+    {
+        $stops = $this->route->getStops()->toArray();
+        array_pop($stops);
+        if ($stops === []) {
+            return false;
+        }
+        $listed = array_map(static fn (IrregularPort $p): string => $p->portName, $this->ports);
+        foreach ($stops as $stop) {
+            if (!\in_array($stop->getPort()?->getName(), $listed, true)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /** 航路×日付が通常運航以外のときの備考 */
