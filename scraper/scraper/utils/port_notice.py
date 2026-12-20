@@ -3,7 +3,9 @@
 マルエーの過去の異常時ページは公開されておらず実例が無いので、保守的に作っている。
 誤判定より取りこぼしを選ぶ（拾えなければ船ステータスで表示する）。
 
-- 対象は鹿児島航路ページの抜粋と、船別詳細ページの h4 の後〜定型の注意書き（「台風の影響や」の段落）の手前
+- 対象は鹿児島航路ページの抜粋と、船別詳細ページの h4 の後〜定型の注意書き（「台風の影響や」の段落）の手前。
+  定型の注意書きが無いページ（異常時は抜港の案内などに差し替わる）は status-archive の終わりまで読む。
+  平常時の定型文を全部読んでも港別情報は0件（仮定・案内の文を除外している）なので誤検出しない
 - 臨時便の告知（【臨時便(上り/下り)】から次の【…】の手前まで）は読まない。臨時便の「寄港いたしません」を
   定期便の抜港と取り違えないため。定型の注意書きの確かめは読み飛ばしている間も続ける（12-marue-extra-voyages R8）
 - 文（「。」と改行）ごとに見る。ただし「:」で終わる行（「・条件付寄港地 :」）は見出しなので、
@@ -70,7 +72,7 @@ class PortNotice:
 
 
 def extract_notice_text(excerpt: str | None, detail_html: str | None) -> str:
-    """抜粋と、詳細ページの本文（h4 の後〜定型の注意書きの手前）をつなげる。区切りが無ければ抜粋だけ。"""
+    """抜粋と、詳細ページの本文（h4 の後〜定型の注意書きの手前。無ければ終わりまで）をつなげる。"""
     parts = [excerpt] if excerpt else []
     if detail_html:
         body = _detail_body(detail_html)
@@ -97,7 +99,8 @@ def _detail_body(detail_html: str) -> str | None:
             in_extra = text.startswith("【臨時便")
         if text and not in_extra:
             texts.append(text)
-    return None  # 定型文の区切りが見つからない → 本文は使わない
+    # 定型の注意書きが無い → status-archive の終わりまでを本文にする（2026-12-19 あけぼのの抜港の案内）
+    return "\n".join(texts) or None
 
 
 def extract_port_notices(text: str, resolver: PortResolver) -> list[PortNotice]:
