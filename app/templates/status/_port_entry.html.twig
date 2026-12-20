@@ -2,6 +2,7 @@
     便の1件分（港別・トップ・会社別で共通）。1段目に出港時刻とステータス、2段目に補足（FR-005・research R14）
     2段目は 船名／会社名・乗り場（route_stops.boarding_place があるとき）・着時刻・確認時刻
     出港時刻がまだ発表されていない他社運航の便（entry.timePending）は、時刻の代わりに発表待ちの一言を出す（21-operator-time-note）
+    抜港の行は、船がその港に寄らないので出港時刻・着時刻を出さない（entry.showsTimes。25-skipped-no-times）
 
     引数:
       entry:           App\View\PortBoardEntry
@@ -20,7 +21,7 @@
 {%- endif -%}
 <div class="{{ classes|join(' ') }}">
     <div class="d-flex flex-wrap align-items-center gap-2">
-        {% if entry.departureAt %}
+        {% if entry.departureAt and entry.showsTimes %}
             <span class="fw-bold">{{ entry.departureAt|date('H:i') }}発</span>
         {% elseif entry.timePending %}
             <span class="time-pending small text-muted">時刻は{{ entry.companyName }}の発表後（前日ごろ）</span>
@@ -34,7 +35,8 @@
         {{ include('status/_status_warning.html.twig', {status: entry.status}) }}
     {% endif %}
     {%- set showCheckedAt = entry.checkedAtDiffersFrom(commonCheckedAt|default(null)) -%}
-    {% if entry.shipName or entry.companyName or entry.boardingPlace or entry.arrivalAt or showCheckedAt %}
+    {%- set showArrival = entry.arrivalAt and entry.showsTimes -%}
+    {% if entry.shipName or entry.companyName or entry.boardingPlace or showArrival or showCheckedAt %}
         <div class="small text-muted d-flex flex-wrap column-gap-2">
             {% if entry.shipName or entry.companyName %}
                 <span>{{ entry.shipName ? entry.shipName ~ '／' : '' }}{{ entry.companyName }}</span>
@@ -43,7 +45,7 @@
                 {#- 同じ港でも会社で乗り場が違うとき（鹿児島本港北埠頭。20-amami-kaiun-route R8） -#}
                 <span class="boarding-place">乗り場：{{ entry.boardingPlace }}</span>
             {% endif %}
-            {% if entry.arrivalAt %}
+            {% if showArrival %}
                 <span>{{ entry.arrivalText(day) }}</span>
             {% endif %}
             {% if showCheckedAt %}

@@ -43,6 +43,12 @@ final readonly class PortBoardEntry
             && \in_array($this->status, [OperationStatusEnum::Cancelled, OperationStatusEnum::Delayed, OperationStatusEnum::Skipped, OperationStatusEnum::Extra, OperationStatusEnum::Suspended], true);
     }
 
+    /** 出港時刻・着時刻を出すか（発表済みの抜港は出さない。25-skipped-no-times） */
+    public function showsTimes(): bool
+    {
+        return $this->state !== DepartureDisplayStateEnum::Status || $this->status?->showsTimes() !== false;
+    }
+
     /** 出港時刻を過ぎた通常運航・運航予定の便（異常の便は薄くしない） */
     public function isDeparted(\DateTimeInterface $now): bool
     {

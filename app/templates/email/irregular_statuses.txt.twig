@@ -18,7 +18,7 @@
 {% if item.ports %}
   港　　:
 {% for port in item.ports %}
-    - {{ port.portName }}{% if port.departureAt %} {{ port.departureAt|date('H:i') }}発{% endif %}{% if port.shipName %} {{ port.shipName }}{% endif %}：{{ port.status.label() }}{% if port.detail %}（{{ port.detail }}）{% endif %}
+    - {{ port.portName }}{% if port.departureAt and port.status.showsTimes() %} {{ port.departureAt|date('H:i') }}発{% endif %}{% if port.shipName %} {{ port.shipName }}{% endif %}：{{ port.status.label() }}{% if port.detail %}（{{ port.detail }}）{% endif %}
 
 {% endfor %}
 {% endif %}

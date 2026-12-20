@@ -37,6 +37,12 @@ enum OperationStatusEnum: string
         };
     }
 
+    /** 行に出港時刻・着時刻を出すか。抜港は船がその港に寄らないので出さない（25-skipped-no-times） */
+    public function showsTimes(): bool
+    {
+        return $this !== self::Skipped;
+    }
+
     /**
      * @return list<self>
      */

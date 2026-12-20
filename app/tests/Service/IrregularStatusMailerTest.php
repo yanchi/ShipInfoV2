@@ -96,7 +96,7 @@ TEXT, $body);
             ->setStatus(OperationStatusEnum::Operating)
             ->setValidDate(new \DateTime('2026-10-06'));
         $items = [new IrregularService($company, $route, new \DateTimeImmutable('2026-10-06'), $status, [
-            new IrregularPort('与論', 'フェリー波之上', null, OperationStatusEnum::Skipped, '10月6日(火)与論港 抜港'),
+            new IrregularPort('与論', 'フェリー波之上', new \DateTimeImmutable('2026-10-06 14:10'), OperationStatusEnum::Skipped, '10月6日(火)与論港 抜港'),
         ])];
 
         $sent      = [];
@@ -107,7 +107,9 @@ TEXT, $body);
         $this->mailer($transport)->send($items);
 
         $body = (string) $sent[0]->getTextBody();
+        // 時刻があっても抜港は出さない（25-skipped-no-times）
         $this->assertStringContainsString('    - 与論 フェリー波之上：抜港（10月6日(火)与論港 抜港）', $body);
+        $this->assertStringNotContainsString('14:10発', $body);
         $this->assertStringContainsString('  状況　: 通常運航（途中の港に変更あり）', $body);
     }
 

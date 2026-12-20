@@ -22,6 +22,16 @@ class PortBoardEntryTest extends TestCase
         $this->assertFalse((new PortBoardEntry(DepartureDisplayStateEnum::NoInfo))->isAlert());
     }
 
+    /** 発表済みの抜港だけ時刻を出さない（25-skipped-no-times） */
+    public function testShowsTimes(): void
+    {
+        $this->assertFalse($this->statusEntry(OperationStatusEnum::Skipped)->showsTimes());
+        foreach ([OperationStatusEnum::Operating, OperationStatusEnum::Delayed, OperationStatusEnum::Cancelled, OperationStatusEnum::Extra] as $status) {
+            $this->assertTrue($this->statusEntry($status)->showsTimes(), $status->value);
+        }
+        $this->assertTrue((new PortBoardEntry(DepartureDisplayStateEnum::Scheduled))->showsTimes());
+    }
+
     public function testIsDeparted(): void
     {
         $departure = new \DateTimeImmutable('2026-10-01 05:50');
