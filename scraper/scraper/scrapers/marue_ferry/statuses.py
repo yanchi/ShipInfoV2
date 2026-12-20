@@ -135,6 +135,7 @@ class StatusesMixin(MarueState):
             now  # 臨時便の削除（_upsert_departures）も同じ「今」で判断する
         )
         self._notices: dict[str, list[PortNotice]] = {}
+        self._announced = {}  # 詳細ページの告知の便（_announced_voyage）
 
         # 船ごとに「まだ着いていない一番早い便」(route_id, arrival_at) を決める（research R9）
         # 候補は今回の検索結果と、前回までに記録した行（DB）。上りの便は始発日の途中港を全部出てから

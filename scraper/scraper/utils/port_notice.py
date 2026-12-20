@@ -75,13 +75,24 @@ def extract_notice_text(excerpt: str | None, detail_html: str | None) -> str:
     """抜粋と、詳細ページの本文（h4 の後〜定型の注意書きの手前。無ければ終わりまで）をつなげる。"""
     parts = [excerpt] if excerpt else []
     if detail_html:
-        body = _detail_body(detail_html)
+        body = detail_body(detail_html)
         if body:
             parts.append(body)
     return "\n".join(parts)
 
 
-def _detail_body(detail_html: str) -> str | None:
+def detail_heading(detail_html: str) -> str | None:
+    """詳細ページの見出し（status-archive の h4）。<br> ごとに改行する。無ければ None。"""
+    soup = BeautifulSoup(detail_html, "lxml")
+    archive = soup.select_one("div.status-archive")
+    h4 = archive.find("h4") if archive else None
+    if h4 is None:
+        return None
+    return h4.get_text("\n", strip=True) or None
+
+
+def detail_body(detail_html: str) -> str | None:
+    """詳細ページの本文（h4 の後〜定型の注意書きの手前。無ければ終わりまで。臨時便の告知は除く）。"""
     soup = BeautifulSoup(detail_html, "lxml")
     archive = soup.select_one("div.status-archive")
     h4 = archive.find("h4") if archive else None

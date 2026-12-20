@@ -12,6 +12,9 @@
   出港前なら operating（港別情報は当てない）。ただしタグのほうが行より重い・条件付の行が無いなど、
   行の無い便の変更かもしれないときは船のタグのまま（voyage_tag_heavier_than_lines）。
   出港済みなら、公式は過ぎた便の行を消すので、前回記録したその港のステータスに戻す
+- 先の便には港別情報を当てない（便の行の状態を全港に出す）。ただし船の詳細ページの見出し（h4）の便の行が
+  ちょうど1つで、本文にほかの日付・方向の便が出てこなければ、本文はその便だけの告知なので、その便（方向が同じで
+  見出しの日付が始発港の出港日）の確定の抜港だけは当てる（specs/23-marue-future-voyage-skip）
 - 船が条件付だけ（スケジュール変更・遅延のタグが無い）で港別情報がある → 言及の無い港は operating。
   港別情報が無い → 全港 delayed（port_notice_unmatched）。
   スケジュール変更・遅延のタグもある船は言及の無い港も船のステータスのまま（時刻が変わっているため）
@@ -20,6 +23,7 @@
 - skipped は港の行だけ。航路単位（operation_statuses）には書かない
 """
 
+import re
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 
@@ -37,12 +41,24 @@ from scraper.scrapers.marue_ferry.common import (
     VoyageStatus,
     ShipInfo,
     RecordedVoyage,
+    VOYAGE_LINE,
+    nearest_date,
 )
 from scraper.scrapers.marue_ferry.state import MarueState
 from scraper.utils.port_notice import (
     PortNotice,
+    detail_body,
+    detail_heading,
     extract_notice_text,
     extract_port_notices,
+)
+
+
+# 本文の便の書き方（「12月21日(月)那覇発/上り便」「10/5(月)鹿児島新港18:00発／下り便」）。
+# 日付から方向までに「。」・改行を挟まないものだけ
+BODY_VOYAGE = re.compile(
+    r"(?P<month>\d{1,2})(?:月|/)(?P<day>\d{1,2})日?\s*[(（][^)）]*[)）]"
+    r"[^。\n]{0,30}?(?P<direction>上り|下り)便"
 )
 
 
@@ -176,8 +192,9 @@ class VoyagesMixin(MarueState):
     ) -> tuple[OperationStatusEnum | None, str | None]:
         """今の便より後の便の行：抜粋にその便の行があればその状態（全港同じ）、無ければ運航予定。
 
-        港別情報は使わない（FR-004。どの便の話か書いていないことが多い）。
-        ただし行に港の名前つきの条件付（conditional_ports）があれば、その港だけ delayed・ほかは operating
+        港別情報は使わない（FR-004。どの便の話か書いていないことが多い）。ただし詳細ページがこの便だけの
+        告知なら、確定の抜港だけは当てる（specs/23-marue-future-voyage-skip FR-001）。
+        行に港の名前つきの条件付（conditional_ports）があれば、その港だけ delayed・ほかは operating
         （specs/20-amami-kaiun-route FR-014）。
         """
         ship = ships.get(ship_name)
@@ -191,12 +208,78 @@ class VoyagesMixin(MarueState):
             return None, None
         if len(ship.voyages) >= 2 or line.conditional_ports:
             ship = replace(ship, status=line.status)
+        if ship.status not in (
+            None,
+            OperationStatusEnum.cancelled,
+            OperationStatusEnum.suspended,
+            OperationStatusEnum.no_service,
+        ):
+            skip = self._announced_skips(ship.name, route_id, origin_date).get(port_id)
+            if skip is not None:
+                return OperationStatusEnum.skipped, skip
         line_status = self._line_port_status(ship, line.conditional_ports, port_id)
         if line_status is not None:
             return line_status
         if ship.status is None:
             return None, None
         return ship.status, self._ship_detail_text(ship)
+
+    def _announced_skips(
+        self, ship_name: str, route_id: int, origin_date: date
+    ) -> dict[int, str]:
+        """詳細ページがこの便（方向・始発港の出港日）だけの告知なら、本文の確定の抜港（port_id → 文）。
+
+        見出し（h4）の便の行がちょうど1つで、本文にほかの日付・方向の便が出てこないときだけ（R1・R2）。
+        抜粋は全便ぶんの行が並ぶので使わない。
+        """
+        announced = self._announced_voyage(ship_name)
+        if announced is None:
+            return {}
+        voyage, skips = announced
+        if voyage != (origin_date, self._directions.get(route_id)):
+            return {}
+        return skips
+
+    def _announced_voyage(
+        self, ship_name: str
+    ) -> tuple[tuple[date, str], dict[int, str]] | None:
+        """詳細ページの告知の便 ((始発港の出港日, 方向)) と本文の抜港。便が1つと言えなければ None（船ごとに1回）。"""
+        if not hasattr(self, "_announced"):
+            self._announced = {}
+        if ship_name not in self._announced:
+            self._announced[ship_name] = self._read_announced_voyage(ship_name)
+        return self._announced[ship_name]
+
+    def _read_announced_voyage(
+        self, ship_name: str
+    ) -> tuple[tuple[date, str], dict[int, str]] | None:
+        html = getattr(self, "_ship_details", {}).get(ship_name)
+        if not html:
+            return None
+        heading = detail_heading(html) or ""
+        body = detail_body(html) or ""
+        today = getattr(self, "_valid_date", None) or date.today()
+
+        def voyages(pattern: re.Pattern[str], text: str) -> set[tuple[date, str]]:
+            found = set()
+            for m in pattern.finditer(text):
+                d = nearest_date(int(m.group("month")), int(m.group("day")), today)
+                if d is not None:
+                    found.add((d, m.group("direction")))
+            return found
+
+        lines = list(VOYAGE_LINE.finditer(heading))
+        if len(lines) != 1:
+            return None
+        voyage = next(iter(voyages(VOYAGE_LINE, heading)), None)
+        if voyage is None or voyages(BODY_VOYAGE, body) - {voyage}:
+            return None
+        skips = {
+            n.port_id: n.sentence
+            for n in extract_port_notices(body, self._resolver)
+            if n.kind == "skip"
+        }
+        return voyage, skips
 
     def _line_port_status(
         self, ship: ShipInfo, ports: frozenset[int], port_id: int
