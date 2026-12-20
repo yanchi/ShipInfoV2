@@ -15,6 +15,8 @@
 - 先の便には港別情報を当てない（便の行の状態を全港に出す）。ただし船の詳細ページの見出し（h4）の便の行が
   ちょうど1つで、本文にほかの日付・方向の便が出てこなければ、本文はその便だけの告知なので、その便（方向が同じで
   見出しの日付が始発港の出港日）の確定の抜港だけは当てる（specs/23-marue-future-voyage-skip）
+- 詳細ページが1便だけの告知なら、その便の行の書き込む出港・着の時刻は本文の港ごとの時刻にする
+  （同じ日の中の変更だけ。便の判定は便検索の時刻のまま。specs/24-marue-detail-times）
 - 船が条件付だけ（スケジュール変更・遅延のタグが無い）で港別情報がある → 言及の無い港は operating。
   港別情報が無い → 全港 delayed（port_notice_unmatched）。
   スケジュール変更・遅延のタグもある船は言及の無い港も船のステータスのまま（時刻が変わっているため）
@@ -42,6 +44,9 @@ from scraper.scrapers.marue_ferry.common import (
     ShipInfo,
     RecordedVoyage,
     VOYAGE_LINE,
+    DETAIL_STOP,
+    DETAIL_TIME_PART,
+    AnnouncedVoyage,
     nearest_date,
 )
 from scraper.scrapers.marue_ferry.state import MarueState
@@ -224,35 +229,87 @@ class VoyagesMixin(MarueState):
             return None, None
         return ship.status, self._ship_detail_text(ship)
 
+    def _announced_for(
+        self, ship_name: str, route_id: int, origin_date: date
+    ) -> AnnouncedVoyage | None:
+        """詳細ページがこの便（方向・始発港の出港日）だけの告知なら、その告知。違えば None。"""
+        announced = self._announced_voyage(ship_name)
+        if announced is None or (announced.departure_date, announced.direction) != (
+            origin_date,
+            self._directions.get(route_id),
+        ):
+            return None
+        return announced
+
     def _announced_skips(
         self, ship_name: str, route_id: int, origin_date: date
     ) -> dict[int, str]:
-        """詳細ページがこの便（方向・始発港の出港日）だけの告知なら、本文の確定の抜港（port_id → 文）。
+        """詳細ページがこの便だけの告知なら、本文の確定の抜港（port_id → 文）。
 
-        見出し（h4）の便の行がちょうど1つで、本文にほかの日付・方向の便が出てこないときだけ（R1・R2）。
+        見出し（h4）の便の行がちょうど1つで、本文にほかの日付・方向の便が出てこないときだけ（23 R1・R2）。
         抜粋は全便ぶんの行が並ぶので使わない。
         """
-        announced = self._announced_voyage(ship_name)
-        if announced is None:
-            return {}
-        voyage, skips = announced
-        if voyage != (origin_date, self._directions.get(route_id)):
-            return {}
-        return skips
+        announced = self._announced_for(ship_name, route_id, origin_date)
+        return announced.skips if announced else {}
 
-    def _announced_voyage(
-        self, ship_name: str
-    ) -> tuple[tuple[date, str], dict[int, str]] | None:
-        """詳細ページの告知の便 ((始発港の出港日, 方向)) と本文の抜港。便が1つと言えなければ None（船ごとに1回）。"""
+    def _detail_times(
+        self, ship_name: str, route_id: int, port_id: int, d: date, row: SearchRow
+    ) -> tuple[datetime | None, datetime | None]:
+        """書き込む (出港, 着) の時刻。詳細ページがこの便だけの告知なら本文の時刻（24-marue-detail-times）。
+
+        本文の時刻の日付が便検索の時刻と違う日なら便検索の時刻のまま（便は着日時で見分けるため。R3）。
+        """
+        departure_at, arrival_at = row.departure_at, row.arrival_at
+        if arrival_at is None:
+            return departure_at, arrival_at
+        origin_date = self._departure_date(route_id, arrival_at)
+        announced = (
+            self._announced_for(ship_name, route_id, origin_date)
+            if origin_date
+            else None
+        )
+        if announced is None:
+            return departure_at, arrival_at
+        stops = self._stops.get(route_id, [])
+        terminal = stops[-1].port_id if stops else None
+
+        def pick(
+            new: datetime | None, old: datetime | None, kind: str
+        ) -> datetime | None:
+            if new is None or old is None or new == old:
+                return old
+            if new.date() != old.date():
+                self._log.warning(
+                    "detail_time_date_mismatch",
+                    ship=ship_name,
+                    route_id=route_id,
+                    port_id=port_id,
+                    date=str(d),
+                    kind=kind,
+                    search=str(old),
+                    detail=str(new),
+                )
+                return old
+            return new
+
+        departure_at = pick(
+            announced.times.get(port_id, (None, None))[1], departure_at, "departure"
+        )
+        if terminal is not None:
+            arrival_at = pick(
+                announced.times.get(terminal, (None, None))[0], arrival_at, "arrival"
+            )
+        return departure_at, arrival_at
+
+    def _announced_voyage(self, ship_name: str) -> AnnouncedVoyage | None:
+        """詳細ページの告知の便と本文の港別の内容。便が1つと言えなければ None（船ごとに1回）。"""
         if not hasattr(self, "_announced"):
             self._announced = {}
         if ship_name not in self._announced:
             self._announced[ship_name] = self._read_announced_voyage(ship_name)
         return self._announced[ship_name]
 
-    def _read_announced_voyage(
-        self, ship_name: str
-    ) -> tuple[tuple[date, str], dict[int, str]] | None:
+    def _read_announced_voyage(self, ship_name: str) -> AnnouncedVoyage | None:
         html = getattr(self, "_ship_details", {}).get(ship_name)
         if not html:
             return None
@@ -279,7 +336,37 @@ class VoyagesMixin(MarueState):
             for n in extract_port_notices(body, self._resolver)
             if n.kind == "skip"
         }
-        return voyage, skips
+        return AnnouncedVoyage(
+            voyage[0], voyage[1], skips, self._read_detail_times(body, today)
+        )
+
+    def _read_detail_times(
+        self, body: str, today: date
+    ) -> dict[int, tuple[datetime | None, datetime | None]]:
+        """本文の時刻の行 → port_id → (入港, 出港)。2回出てくる港は捨てる（R4）。"""
+        times: dict[int, tuple[datetime | None, datetime | None]] = {}
+        seen: set[int] = set()
+        for line in body.split("\n"):
+            m = DETAIL_STOP.match(line.strip())
+            if m is None:
+                continue
+            d = nearest_date(int(m.group("month")), int(m.group("day")), today)
+            occurrences = self._resolver.find_occurrences(m.group("port"))
+            if d is None or not occurrences:
+                continue
+            port_id = occurrences[-1][2].id
+            if port_id in seen:
+                times.pop(port_id, None)
+                continue
+            seen.add(port_id)
+            parts: dict[str, datetime] = {}
+            for hour, minute, kind in DETAIL_TIME_PART.findall(m.group("times")):
+                if int(hour) > 23 or int(minute) > 59:
+                    break
+                parts[kind] = datetime(d.year, d.month, d.day, int(hour), int(minute))
+            else:
+                times[port_id] = (parts.get("入港"), parts.get("出港"))
+        return times
 
     def _line_port_status(
         self, ship: ShipInfo, ports: frozenset[int], port_id: int

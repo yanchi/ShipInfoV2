@@ -2077,7 +2077,7 @@ def searches_1220() -> dict[tuple[str, str, str], str]:
     }
 
 
-def run_1220(db_session, company_id, *, kagoshima=None, detail=None):
+def run_1220(db_session, company_id, *, kagoshima=None, detail=None, logs=None):
     """2026-12-20 16:41 ごろの鹿児島航路ページとあけぼのの詳細ページ（h4 は 12/21 上り便だけ）で動かす。"""
     mock_search(searches_1220())
     resp_mock.add(
@@ -2096,10 +2096,12 @@ def run_1220(db_session, company_id, *, kagoshima=None, detail=None):
         body=read_fixture("marue/ship_detail_normal.html"),
     )
     scraper = MarueFerry(db_session, company_id)
-    with structlog.testing.capture_logs() as logs, fixed_now(NOW_1220):
+    with structlog.testing.capture_logs() as captured, fixed_now(NOW_1220):
         scraper.parse(scraper.fetch())
         departures = scraper.parse_departures()
-    assert not [log for log in logs if log["event"] == "ship_detail_fetch_failed"]
+    assert not [log for log in captured if log["event"] == "ship_detail_fetch_failed"]
+    if logs is not None:
+        logs.extend(captured)
     return departures
 
 
@@ -2214,6 +2216,120 @@ def test_future_voyage_skip_needs_excerpt_line(db_session, marue_with_ports):
     )
 
     assert all(r["status"] is None for r in rows.values())
+
+
+# ---------------------------------------------------------------------------
+# 詳細ページの変更後の時刻（specs/24-marue-detail-times）
+# ---------------------------------------------------------------------------
+
+
+@resp_mock.activate
+def test_detail_times_for_announced_future_voyage(db_session, marue_with_ports):
+    """SC-001：12/21 上りの出港・着が詳細ページの時刻になる。亀徳は抜港で時刻は便検索のまま。"""
+    company, ports = marue_with_ports
+
+    rows = up_1221(db_session, company, ports, run_1220(db_session, company.id))
+
+    expected = {
+        "那覇": datetime(2026, 12, 21, 10, 0),
+        "本部": datetime(2026, 12, 21, 12, 20),
+        "与論": datetime(2026, 12, 21, 15, 10),
+        "和泊": datetime(2026, 12, 21, 17, 40),
+        "名瀬": datetime(2026, 12, 21, 23, 10),
+    }
+    for name, dep in expected.items():
+        assert rows[name]["scheduled_departure_at"] == dep, name
+        assert rows[name]["scheduled_arrival_at"] == datetime(2026, 12, 22, 10, 30), (
+            name
+        )
+    assert rows["亀徳"]["status"] == OperationStatusEnum.skipped
+    assert rows["亀徳"]["scheduled_departure_at"] == datetime(2026, 12, 21, 17, 0)
+    assert rows["亀徳"]["scheduled_arrival_at"] == datetime(2026, 12, 22, 8, 30)
+
+
+@resp_mock.activate
+def test_detail_times_for_announced_current_voyage(db_session, marue_with_ports):
+    """今の便（12/19 鹿児島発下り）だけの告知 → 名瀬の行の着が詳細ページの那覇 15:00 になる。"""
+    company, ports = marue_with_ports
+    down, _ = routes_of(db_session, company)
+    kagoshima = read_fixture("marue/kagoshima_20261220.html").replace(
+        "■12月21日（月）上り便…運航遅延と条件付き運航",
+        "■12月19日（土）下り便…スケジュール変更と条件付き運航",
+    )
+    mock_search(searches_1220())
+    resp_mock.add(resp_mock.GET, KAGOSHIMA_URL, body=kagoshima)
+    resp_mock.add(
+        resp_mock.GET,
+        AKEBONO_29733,
+        body=read_fixture("marue/ship_detail_akebono_20261220.html"),
+    )
+    resp_mock.add(
+        resp_mock.GET,
+        NAMINOUE_29342,
+        body=read_fixture("marue/ship_detail_normal.html"),
+    )
+    scraper = MarueFerry(db_session, company.id)
+    with fixed_now(datetime(2026, 12, 20, 5, 0)):
+        scraper.parse(scraper.fetch())
+        departures = scraper.parse_departures()
+
+    naze = find(departures, down, ports["名瀬"], date(2026, 12, 20))
+    assert naze["status"] == OperationStatusEnum.delayed
+    assert naze["scheduled_departure_at"] == datetime(2026, 12, 20, 5, 50)
+    assert naze["scheduled_arrival_at"] == datetime(2026, 12, 20, 15, 0)
+    # 抜港の港は時刻を変えない
+    yoron = find(departures, down, ports["与論"], date(2026, 12, 20))
+    assert yoron["status"] == OperationStatusEnum.skipped
+    assert yoron["scheduled_arrival_at"] == datetime(2026, 12, 20, 19, 0)
+
+
+@resp_mock.activate
+def test_detail_times_across_dates_are_not_used(db_session, marue_with_ports):
+    """本文の時刻の日付が便検索と違う → 便検索の時刻のまま・警告。"""
+    company, ports = marue_with_ports
+    detail = (
+        read_fixture("marue/ship_detail_akebono_20261220b.html")
+        .replace(
+            "12月21日(月)名瀬港　22:40(入港)/23:10(出港)",
+            "12月22日(火)名瀬港　00:40(入港)/01:10(出港)",
+        )
+        .replace(
+            "12月22日(火)鹿児島新港　10:30(入港)", "12月23日(水)鹿児島新港　00:30(入港)"
+        )
+    )
+    assert "12月23日(水)鹿児島新港" in detail and "12月22日(火)名瀬港" in detail
+    logs: list[dict] = []
+    rows = up_1221(
+        db_session,
+        company,
+        ports,
+        run_1220(db_session, company.id, detail=detail, logs=logs),
+    )
+
+    assert rows["名瀬"]["scheduled_departure_at"] == datetime(2026, 12, 21, 21, 20)
+    assert rows["本部"]["scheduled_departure_at"] == datetime(2026, 12, 21, 12, 20)
+    assert all(
+        r["scheduled_arrival_at"] == datetime(2026, 12, 22, 8, 30)
+        for r in rows.values()
+    )
+    assert any(log["event"] == "detail_time_date_mismatch" for log in logs)
+
+
+@resp_mock.activate
+def test_detail_times_need_single_voyage_heading(db_session, marue_with_ports):
+    """見出しに便が2つ → どの便の時刻か分からないので便検索の時刻のまま。"""
+    company, ports = marue_with_ports
+    detail = read_fixture("marue/ship_detail_akebono_20261220b.html").replace(
+        "■12月21日（月）上り便…運航遅延と条件付き運航",
+        "■12月21日（月）上り便…運航遅延と条件付き運航<br />■12月23日（水）下り便…運航遅延",
+    )
+
+    rows = up_1221(
+        db_session, company, ports, run_1220(db_session, company.id, detail=detail)
+    )
+
+    assert rows["那覇"]["scheduled_departure_at"] == datetime(2026, 12, 21, 7, 0)
+    assert rows["那覇"]["scheduled_arrival_at"] == datetime(2026, 12, 22, 8, 30)
 
 
 @resp_mock.activate

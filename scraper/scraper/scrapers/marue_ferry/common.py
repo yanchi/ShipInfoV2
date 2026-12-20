@@ -33,6 +33,9 @@ __all__ = [
     "EXTRA_STOP",
     "EXTRA_TIME_PART",
     "EXTRA_SKIP_NOTE",
+    "DETAIL_STOP",
+    "DETAIL_TIME_PART",
+    "AnnouncedVoyage",
     "WEEKDAYS",
     "nearest_date",
     "parse_search_datetime",
@@ -117,6 +120,18 @@ class ShipInfo:
 
 
 @dataclass(frozen=True)
+class AnnouncedVoyage:
+    """船の詳細ページが1便だけの告知のときの、その便と本文の港別の内容（23・24）。"""
+
+    departure_date: date  # 始発港の出港日
+    direction: str  # 「上り」「下り」
+    # 本文の確定の抜港。port_id → 文
+    skips: dict[int, str]
+    # 本文の港ごとの時刻。port_id → (入港, 出港)。2回出てくる港は入れない
+    times: dict[int, tuple[datetime | None, datetime | None]]
+
+
+@dataclass(frozen=True)
 class RecordedVoyage:
     """前回までに記録した、ある便の行（departure_statuses）。"""
 
@@ -183,6 +198,19 @@ EXTRA_STOP = re.compile(
 EXTRA_TIME_PART = re.compile(r"(\d{1,2}):(\d{2})[(（](入港|出港)[)）]")
 
 EXTRA_SKIP_NOTE = re.compile(r"寄港(?:いたし|致し|し)ません")
+
+# 詳細ページの本文の時刻の行（24-marue-detail-times R4）。
+# 「12月21日(月)本部港　12:00(入港)/12:20(出港)」「12月21日(月)那覇港　　 /10:00(出港)」「12月22日(火)鹿児島新港　10:30(入港)」
+_DETAIL_TIME = r"\d{1,2}[:：]\d{2}\s*[(（](?:入港|出港)[)）]"
+DETAIL_STOP = re.compile(
+    r"^(?P<month>\d{1,2})月(?P<day>\d{1,2})日\s*[(（][日月火水木金土][)）]\s*"
+    r"(?P<port>[^\s\d/／]+?)\s*(?P<times>[/／]?\s*"
+    + _DETAIL_TIME
+    + r"(?:\s*[/／]\s*"
+    + _DETAIL_TIME
+    + r")?)"
+)
+DETAIL_TIME_PART = re.compile(r"(\d{1,2})[:：](\d{2})\s*[(（](入港|出港)[)）]")
 
 WEEKDAYS = "月火水木金土日"  # date.weekday() の順
 
