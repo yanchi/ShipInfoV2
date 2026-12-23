@@ -290,6 +290,10 @@ class StatusesMixin(MarueState):
                     departure_at, arrival_at = self._detail_times(
                         row.ship_name, route_id, port_id, d, row
                     )
+                    # 折り返し運航の行は告知の出港時刻にし、着は書かない（28-turnback-times）
+                    departure_at, arrival_at = self._turnback_times(
+                        row.ship_name, route_id, port_id, d, departure_at, arrival_at
+                    )
                 records.append(
                     {
                         **base,
