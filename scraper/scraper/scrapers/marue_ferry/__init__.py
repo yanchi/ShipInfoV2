@@ -11,6 +11,7 @@ MarueFerry (マルエーフェリー) scraper.
 - voyages.py: 便の特定・突き合わせ
 - extra.py: 臨時便
 - statuses.py: parse()（航路単位）・parse_departures()（港別）・_upsert_departures()
+- turnback.py: 折り返し運航の告知（specs/27-turnback-voyage）
 """
 
 from scraper.scrapers.marue_ferry.common import (
@@ -28,6 +29,7 @@ from scraper.scrapers.marue_ferry.extra import ExtraMixin
 from scraper.scrapers.marue_ferry.fetch import FetchMixin
 from scraper.scrapers.marue_ferry.ships import ShipsMixin
 from scraper.scrapers.marue_ferry.statuses import StatusesMixin
+from scraper.scrapers.marue_ferry.turnback import TurnbackMixin
 from scraper.scrapers.marue_ferry.voyages import VoyagesMixin
 
 __all__ = [
@@ -44,5 +46,7 @@ __all__ = [
 ]
 
 
-class MarueFerry(StatusesMixin, ExtraMixin, VoyagesMixin, ShipsMixin, FetchMixin):
+class MarueFerry(
+    StatusesMixin, TurnbackMixin, ExtraMixin, VoyagesMixin, ShipsMixin, FetchMixin
+):
     pass

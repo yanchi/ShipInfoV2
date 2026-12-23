@@ -7,10 +7,12 @@ AmamiKaiun（奄美海運）スクレイパーのテスト（specs/20-amami-kaiu
 
 import re
 from contextlib import ExitStack, contextmanager
+from dataclasses import replace
 from datetime import date, datetime
 from unittest.mock import patch
 
 import pytest
+import requests
 import responses as resp_mock
 from sqlalchemy import select
 
@@ -485,3 +487,244 @@ def test_amami_failure_does_not_stop_marue(
         select(DepartureStatus).where(DepartureStatus.ship_name == "フェリー波之上")
     ).scalars()
     assert list(marue_rows)
+
+
+# ---------------------------------------------------------------------------
+# 折り返し運航（specs/27-turnback-voyage）
+# 2026-12-23 のフェリーあまみの告知（12/24 鹿児島発の下り便が喜界島で引き返す）
+# ---------------------------------------------------------------------------
+
+TURNBACK_LINE = (
+    "12/24(木)北埠頭(鹿児島本港)16:00発⇒喜界島折り返し運航《鹿児島⇒喜界⇒鹿児島》"
+)
+TB_NOW = datetime(2026, 12, 23, 18, 42)
+D1223, D1224, D1225 = "2026年12月23日", "2026年12月24日", "2026年12月25日"
+
+
+def amami_detail(heading: str, paragraphs: list[str]) -> str:
+    """保存したあまみの詳細ページの見出し（h4）と本文の段落を差し替える。"""
+    html = read_fixture("amami/ship_detail_amami_20261124.html")
+    html, n = re.subn(r"<h4>.*?</h4>", f"<h4>{heading}</h4>", html, count=1)
+    assert n == 1
+    body = "".join(f"<p>{p}</p>" for p in paragraphs)
+    html, n = re.subn(
+        r"<p>《欠航案内》</p>.*?(</div>\s*<p><time)",
+        rf"{body}\g<1>",
+        html,
+        count=1,
+        flags=re.S,
+    )
+    assert n == 1
+    return html
+
+
+def mock_turnback(excerpt: str = TURNBACK_LINE, tags=("スケジュール変更",)):
+    resp_mock.add(
+        resp_mock.GET,
+        AMAMI_URL,
+        body=amami_html(
+            **{
+                "フェリーあまみ": (list(tags), excerpt),
+                "フェリーきかい": (["通常運航"], ""),
+            }
+        ),
+    )
+    resp_mock.add(
+        resp_mock.GET,
+        AMAMI_DETAIL,
+        body=amami_detail(
+            TURNBACK_LINE,
+            [
+                "海上荒天が予想される為、運航スケジュールを変更いたします。",
+                "12/24(木)北埠頭(鹿児島本港)16:00発<br />12/25(金)喜界3:00着/3:30発"
+                "<br />12/25(金)北埠頭(鹿児島本港)15:00着",
+            ],
+        ),
+    )
+    resp_mock.add(
+        resp_mock.GET,
+        KIKAI_DETAIL,
+        body=read_fixture("amami/ship_detail_kikai_20261124.html"),
+    )
+
+
+def down_voyage(ship, day, next_day):
+    """鹿児島 day 16:00 発 → 喜界・名瀬・古仁屋 next_day → 平土野 next_day 12:20 着。"""
+    arr = f"{next_day} 12:20"
+    return {
+        (KAGOSHIMA, HETONO, day): search_html([amami(ship, f"{day} 16:00", arr)]),
+        (KIKAI, HETONO, next_day): search_html([amami(ship, f"{next_day} 05:00", arr)]),
+        (NAZE, HETONO, next_day): search_html([amami(ship, f"{next_day} 07:30", arr)]),
+        (KONIYA, HETONO, next_day): search_html(
+            [amami(ship, f"{next_day} 10:00", arr)]
+        ),
+    }
+
+
+def up_voyage(ship, day, next_day):
+    """平土野 day 12:50 発 → 古仁屋・名瀬・喜界 day → 鹿児島 next_day 08:30 着。"""
+    arr = f"{next_day} 08:30"
+    return {
+        (HETONO, KAGOSHIMA, day): search_html([amami(ship, f"{day} 12:50", arr)]),
+        (KONIYA, KAGOSHIMA, day): search_html([amami(ship, f"{day} 15:30", arr)]),
+        (NAZE, KAGOSHIMA, day): search_html([amami(ship, f"{day} 18:20", arr)]),
+        (KIKAI, KAGOSHIMA, day): search_html([amami(ship, f"{day} 21:00", arr)]),
+    }
+
+
+# あまみ：12/23 上り（12/24 鹿児島着）→ 12/24 下り（折り返し）→ 12/25 上り（走らない）
+# きかい：12/23 下り → 12/24 上り
+TB_SEARCHES = {
+    **up_voyage("フェリーあまみ", D1223, D1224),
+    **down_voyage("フェリーあまみ", D1224, D1225),
+    **up_voyage("フェリーあまみ", D1225, "2026年12月26日"),
+    **down_voyage("フェリーきかい", D1223, D1224),
+    **up_voyage("フェリーきかい", D1224, D1225),
+}
+
+
+def run_turnback(db_session, company_id, now: datetime = TB_NOW):
+    scraper = AmamiKaiun(db_session, company_id)
+    with amami_now(now):
+        records = scraper.parse(scraper.fetch())
+        departures = scraper.parse_departures()
+    return scraper, records, departures
+
+
+@resp_mock.activate
+def test_turnback_skips_ports_beyond_turn(db_session, amami_with_ports):
+    """12/24 鹿児島発が喜界島折り返し：名瀬 12/25 下り・平土野 12/25 上りなどが抜港になる（2026-12-23 の不一致）。"""
+    company, ports = amami_with_ports
+    down, up = routes_of(db_session, company)
+    mock_search(TB_SEARCHES)
+    mock_turnback()
+
+    _, _, departures = run_turnback(db_session, company.id)
+
+    d24, d25 = date(2026, 12, 24), date(2026, 12, 25)
+    # 折り返す便（12/24 鹿児島発の下り）：鹿児島は出るので条件付・遅延、喜界から先は寄らない
+    kagoshima = find(departures, down, ports["鹿児島"], d24)
+    assert kagoshima["status"] == OperationStatusEnum.delayed
+    assert kagoshima["status_detail"] == TURNBACK_LINE
+    for name in ("喜界", "名瀬", "古仁屋"):
+        row = find(departures, down, ports[name], d25)
+        assert row["ship_name"] == "フェリーあまみ"
+        assert row["status"] == OperationStatusEnum.skipped, name
+        assert row["status_detail"] == TURNBACK_LINE
+    # 終点で折り返すはずだった 12/25 平土野発の上り：喜界より手前は寄らない。喜界は出る（時刻が変わる）
+    for name in ("平土野", "古仁屋", "名瀬"):
+        row = find(departures, up, ports[name], d25)
+        assert row["ship_name"] == "フェリーあまみ"
+        assert row["status"] == OperationStatusEnum.skipped, name
+        assert row["status_detail"] == TURNBACK_LINE
+    kikai = find(departures, up, ports["喜界"], d25)
+    assert kikai["status"] == OperationStatusEnum.delayed
+    assert kikai["status_detail"] == TURNBACK_LINE
+    # 別の船・別の便は変えない（きかいの 12/24 上りは先の便なので運航予定のまま）
+    for name in ("平土野", "古仁屋", "名瀬", "喜界"):
+        row = find(departures, up, ports[name], d24)
+        assert row["ship_name"] == "フェリーきかい"
+        assert row["status"] is None, name
+
+
+@resp_mock.activate
+def test_turnback_without_search_row_is_skipped(db_session, amami_with_ports):
+    """便検索に寄らない港の便が無くても（0件）、便なしにせず時刻なしの抜港の行にする。"""
+    company, ports = amami_with_ports
+    down, _ = routes_of(db_session, company)
+    searches = dict(TB_SEARCHES)
+    del searches[(NAZE, HETONO, D1225)]
+    mock_search(searches)
+    mock_turnback()
+
+    _, _, departures = run_turnback(db_session, company.id)
+
+    row = find(departures, down, ports["名瀬"], date(2026, 12, 25))
+    assert row["status"] == OperationStatusEnum.skipped
+    assert row["ship_name"] == "フェリーあまみ"
+    assert row["status_detail"] == TURNBACK_LINE
+    assert row["scheduled_departure_at"] is None
+
+
+@resp_mock.activate
+def test_turnback_keeps_cancelled_voyage(db_session, amami_with_ports):
+    """抜粋の行で便全体が欠航なら、折り返しの告知があっても欠航のまま。"""
+    company, ports = amami_with_ports
+    down, _ = routes_of(db_session, company)
+    mock_search(TB_SEARCHES)
+    mock_turnback(
+        excerpt="12/24(木)鹿児島発　下り便　　12/25(金)平土野発　上り便　　　欠航",
+        tags=("欠航",),
+    )
+
+    _, _, departures = run_turnback(db_session, company.id)
+
+    for name in ("喜界", "名瀬", "古仁屋"):
+        row = find(departures, down, ports[name], date(2026, 12, 25))
+        assert row["status"] == OperationStatusEnum.cancelled, name
+
+
+@resp_mock.activate
+def test_turnback_route_status_today(db_session, amami_with_ports):
+    """今日始発港を出る便に折り返しがあれば、航路単位は条件付・遅延（始発港の検索が0件でも）。"""
+    company, _ = amami_with_ports
+    _, up = routes_of(db_session, company)
+    searches = dict(TB_SEARCHES)
+    del searches[(HETONO, KAGOSHIMA, D1225)]
+    mock_search(searches)
+    mock_turnback()
+
+    _, records, _ = run_turnback(db_session, company.id, datetime(2026, 12, 25, 10, 0))
+
+    by_route = {r["route_id"]: r for r in records}
+    assert by_route[up.id]["status"] == OperationStatusEnum.delayed
+    assert by_route[up.id]["status_detail"] == TURNBACK_LINE
+
+
+def test_turnback_parse(scraper, amami_with_ports):
+    """告知の行の読み方：始発港・方向・折り返し港。仮定の文・航路に無い港・終点の港は読まない。"""
+    _, ports = amami_with_ports
+    down, up = (r for r in scraper._routes)
+    scraper._ships = {
+        "フェリーあまみ": scraper._parse_ships(amami_html())["フェリーあまみ"]
+    }
+    scraper._ship_details = {}
+
+    def read(excerpt):
+        scraper._ships = {
+            "フェリーあまみ": replace(scraper._ships["フェリーあまみ"], excerpt=excerpt)
+        }
+        scraper.__dict__.pop("_turnback_cache", None)
+        return [
+            (t.route_id, t.departure_date, t.turn_port_id) for t in scraper._turnbacks()
+        ]
+
+    assert read(TURNBACK_LINE) == [(down.id, date(2026, 12, 24), ports["喜界"].id)]
+    assert read("11/25(水)平土野発/上り便 名瀬折り返し運航") == [
+        (up.id, date(2026, 11, 25), ports["名瀬"].id)
+    ]
+    assert read(TURNBACK_LINE.replace("運航", "運航となる場合があります")) == []
+    assert read("12/24(木)鹿児島16:00発⇒那覇折り返し運航") == []
+    assert read("12/24(木)鹿児島16:00発⇒平土野折り返し運航") == []
+    assert read("12/24(木)名瀬発⇒喜界島折り返し運航") == []
+
+
+@resp_mock.activate
+def test_turnback_search_keys(db_session, amami_with_ports):
+    """2日先以降でも、折り返す便と反対方向の便のキーは間隔に関係なく検索する。"""
+    company, ports = amami_with_ports
+    down, up = routes_of(db_session, company)
+    mock_turnback()
+    scraper = AmamiKaiun(db_session, company.id)
+    resp = requests.get(AMAMI_URL)
+    scraper._valid_date = date(2026, 12, 23)
+    scraper._ships = scraper._parse_ships(resp.text)
+    scraper._ship_details = {"フェリーあまみ": requests.get(AMAMI_DETAIL).text}
+
+    keys = scraper._voyage_search_keys([down, up])
+
+    d25 = date(2026, 12, 25)
+    for name in ("喜界", "名瀬", "古仁屋"):
+        assert (down.id, ports[name].id, d25) in keys
+    for name in ("平土野", "古仁屋", "名瀬", "喜界"):
+        assert (up.id, ports[name].id, d25) in keys

@@ -36,6 +36,8 @@ __all__ = [
     "DETAIL_STOP",
     "DETAIL_TIME_PART",
     "AnnouncedVoyage",
+    "TurnbackVoyage",
+    "TURNBACK",
     "WEEKDAYS",
     "nearest_date",
     "parse_search_datetime",
@@ -132,6 +134,17 @@ class AnnouncedVoyage:
 
 
 @dataclass(frozen=True)
+class TurnbackVoyage:
+    """折り返し運航の告知1つ（specs/27-turnback-voyage）。その便は turn_port で引き返す。"""
+
+    ship_name: str
+    route_id: int  # 折り返す便の航路
+    departure_date: date  # 始発港の出港日
+    turn_port_id: int
+    sentence: str  # 告知の行（status_detail に入れる）
+
+
+@dataclass(frozen=True)
 class RecordedVoyage:
     """前回までに記録した、ある便の行（departure_statuses）。"""
 
@@ -211,6 +224,15 @@ DETAIL_STOP = re.compile(
     + r")?)"
 )
 DETAIL_TIME_PART = re.compile(r"(\d{1,2})[:：](\d{2})\s*[(（](入港|出港)[)）]")
+
+# 折り返し運航の告知（specs/27-turnback-voyage）。
+# 「12/24(木)北埠頭(鹿児島本港)16:00発⇒喜界島折り返し運航《鹿児島⇒喜界⇒鹿児島》」
+# origin は日付から「発」まで（始発港）、turn は「折り返し」の直前の漢字・カタカナ（折り返し港）
+TURNBACK = re.compile(
+    r"(?P<month>\d{1,2})(?:月|/)(?P<day>\d{1,2})日?\s*[(（][^)）]*[)）]"
+    r"(?P<origin>[^。\n⇒→]{0,40}?)発[^。\n]{0,20}?"
+    r"(?P<turn>[一-龥々ァ-ヶー]+?)\s*折り?返し?(?:運航|運行)"
+)
 
 WEEKDAYS = "月火水木金土日"  # date.weekday() の順
 

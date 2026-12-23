@@ -13,6 +13,11 @@
       船ステータス（＋港別情報）を入れる。それより後の便は、抜粋にその便の行があればその状態を全港に入れ
       （港別情報は使わない）、無ければ status=None（運航予定）
     すべて freeze_after_departure=True（出港済みの行は確定）、replace_scope=(route, port, date)
+
+折り返し運航（specs/27-turnback-voyage・turnback.py）:
+    告知にかかる便の行は、欠航・運休・便なしでなければ、寄らない港を skipped・寄る港を delayed（文は告知の行）にする。
+    検索が0件・日時なしでも、寄らない港なら時刻なしの skipped の行を作る。
+    今日の航路単位は、今日始発港を出る便に折り返しがあれば delayed
 """
 
 from datetime import date, datetime
@@ -67,6 +72,26 @@ class StatusesMixin(MarueState):
         return records
 
     def _route_status(
+        self, route: Route, ships: dict[str, ShipInfo], valid_date: date
+    ) -> tuple[OperationStatusEnum, str | None, str]:
+        """(status, status_detail, source_url)。折り返し運航の便なら delayed（specs/27-turnback-voyage FR-006）。"""
+        status, detail, source_url = self._route_status_by_search(
+            route, ships, valid_date
+        )
+        stops = self._stops.get(route.id, [])
+        turnback = (
+            self._turnback_status(None, route.id, stops[0].port_id, valid_date)
+            if stops
+            else None
+        )
+        if turnback is not None and status not in (
+            OperationStatusEnum.cancelled,
+            OperationStatusEnum.suspended,
+        ):
+            return OperationStatusEnum.delayed, turnback[1], self.STATUS_URL
+        return status, detail, source_url
+
+    def _route_status_by_search(
         self, route: Route, ships: dict[str, ShipInfo], valid_date: date
     ) -> tuple[OperationStatusEnum, str | None, str]:
         """(status, status_detail, source_url)。今日の始発港の検索結果で方向ごとに判定する（research R10）。"""
@@ -172,7 +197,9 @@ class StatusesMixin(MarueState):
             }
             marue_rows = [r for r in rows if not r.is_other_company]
             if not marue_rows:
-                skipped = self._skipped_on_any_current_voyage(route_id, port_id, d)
+                skipped = self._skipped_on_any_current_voyage(
+                    route_id, port_id, d
+                ) or self._turnback_skipped(None, route_id, port_id, d)
                 if skipped is not None:
                     records.append(self._skipped_record(base, *skipped))
                     continue
@@ -219,6 +246,11 @@ class StatusesMixin(MarueState):
                         row.ship_name, route_id, port_id, d
                     )
                     if detail is None:
+                        turnback = self._turnback_skipped(
+                            row.ship_name, route_id, port_id, d
+                        )
+                        detail = turnback[1] if turnback else None
+                    if detail is None:
                         self._log.warning(
                             "search_row_without_datetime_skipped",
                             ship=row.ship_name,
@@ -239,6 +271,13 @@ class StatusesMixin(MarueState):
                     status, detail = self._future_voyage_status(
                         row.ship_name, ships, route_id, port_id, row
                     )
+                turnback = self._turnback_status(row.ship_name, route_id, port_id, d)
+                if turnback is not None and status not in (
+                    OperationStatusEnum.cancelled,
+                    OperationStatusEnum.suspended,
+                    OperationStatusEnum.no_service,
+                ):
+                    status, detail = turnback
                 departure_at, arrival_at = row.departure_at, row.arrival_at
                 if status not in (
                     None,
@@ -266,6 +305,15 @@ class StatusesMixin(MarueState):
         records.extend(self._extra_records(records, now))
         self._log.info("parsed_departures", records=len(records))
         return records
+
+    def _turnback_skipped(
+        self, ship_name: str | None, route_id: int, port_id: int, d: date
+    ) -> tuple[str, str] | None:
+        """折り返し運航で寄らない港なら (告知の船名, 告知の行)。"""
+        found = self._turnback_match(ship_name, route_id, port_id, d)
+        if found is None or found[0] != OperationStatusEnum.skipped:
+            return None
+        return found[1].ship_name, found[1].sentence
 
     def _upsert_departures(self, records: list[dict]) -> tuple[int, int]:
         """親の更新のあと、取りやめになった臨時便の行を消す（research R6）。"""
