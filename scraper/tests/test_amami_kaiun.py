@@ -518,7 +518,17 @@ def amami_detail(heading: str, paragraphs: list[str]) -> str:
     return html
 
 
-def mock_turnback(excerpt: str = TURNBACK_LINE, tags=("スケジュール変更",)):
+TURNBACK_DETAIL_LINES = (
+    "12/24(木)北埠頭(鹿児島本港)16:00発<br />12/25(金)喜界3:00着/3:30発"
+    "<br />12/25(金)北埠頭(鹿児島本港)15:00着"
+)
+
+
+def mock_turnback(
+    excerpt: str = TURNBACK_LINE,
+    tags=("スケジュール変更",),
+    detail_lines: str = TURNBACK_DETAIL_LINES,
+):
     resp_mock.add(
         resp_mock.GET,
         AMAMI_URL,
@@ -536,8 +546,7 @@ def mock_turnback(excerpt: str = TURNBACK_LINE, tags=("スケジュール変更"
             TURNBACK_LINE,
             [
                 "海上荒天が予想される為、運航スケジュールを変更いたします。",
-                "12/24(木)北埠頭(鹿児島本港)16:00発<br />12/25(金)喜界3:00着/3:30発"
-                "<br />12/25(金)北埠頭(鹿児島本港)15:00着",
+                detail_lines,
             ],
         ),
     )
@@ -620,6 +629,11 @@ def test_turnback_skips_ports_beyond_turn(db_session, amami_with_ports):
     kikai = find(departures, up, ports["喜界"], d25)
     assert kikai["status"] == OperationStatusEnum.delayed
     assert kikai["status_detail"] == TURNBACK_LINE
+    # 時刻は告知の「12/25(金)喜界3:00着/3:30発」。着は書かない（28-turnback-times）
+    assert kikai["scheduled_departure_at"] == datetime(2026, 12, 25, 3, 30)
+    assert kikai["scheduled_arrival_at"] is None
+    assert kagoshima["scheduled_departure_at"] == datetime(2026, 12, 24, 16, 0)
+    assert kagoshima["scheduled_arrival_at"] is None
     # 別の船・別の便は変えない（きかいの 12/24 上りは先の便なので運航予定のまま）
     for name in ("平土野", "古仁屋", "名瀬", "喜界"):
         row = find(departures, up, ports[name], d24)
@@ -728,3 +742,43 @@ def test_turnback_search_keys(db_session, amami_with_ports):
         assert (down.id, ports[name].id, d25) in keys
     for name in ("平土野", "古仁屋", "名瀬", "喜界"):
         assert (up.id, ports[name].id, d25) in keys
+
+
+def test_turnback_times_parse(scraper, amami_with_ports):
+    """告知の時刻の読み方：<br> でつながった1行から港ごとの着・発を読む（28-turnback-times）。"""
+    _, ports = amami_with_ports
+    text = (
+        "12/24(木)北埠頭(鹿児島本港)16:00発 12/25(金)喜界3:00着/3:30発 "
+        "12/25(金)北埠頭(鹿児島本港)15:00着"
+    )
+    assert scraper._read_turnback_times(text, date(2026, 12, 23)) == (
+        (ports["鹿児島"].id, None, datetime(2026, 12, 24, 16, 0)),
+        (ports["喜界"].id, datetime(2026, 12, 25, 3, 0), datetime(2026, 12, 25, 3, 30)),
+        (ports["鹿児島"].id, datetime(2026, 12, 25, 15, 0), None),
+    )
+    # 時刻の無い日付・読めない時刻は捨てる
+    assert (
+        scraper._read_turnback_times("12/24(木)鹿児島発　下り便", date(2026, 12, 23))
+        == ()
+    )
+    assert (
+        scraper._read_turnback_times("12/25(金)喜界25:00発", date(2026, 12, 23)) == ()
+    )
+
+
+@resp_mock.activate
+def test_turnback_time_other_day_is_not_used(db_session, amami_with_ports):
+    """告知の出港の日付が行の出港日と違えば、便検索の時刻のまま（着は書かない）。"""
+    company, ports = amami_with_ports
+    _, up = routes_of(db_session, company)
+    mock_search(TB_SEARCHES)
+    mock_turnback(
+        detail_lines="12/24(木)北埠頭(鹿児島本港)16:00発<br />12/26(土)喜界3:30発"
+    )
+
+    _, _, departures = run_turnback(db_session, company.id)
+
+    kikai = find(departures, up, ports["喜界"], date(2026, 12, 25))
+    assert kikai["status"] == OperationStatusEnum.delayed
+    assert kikai["scheduled_departure_at"] == datetime(2026, 12, 25, 21, 0)
+    assert kikai["scheduled_arrival_at"] is None

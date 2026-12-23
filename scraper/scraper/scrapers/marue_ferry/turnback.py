@@ -11,14 +11,22 @@
 - 誤判定より取りこぼし: 仮定の文・始発港から書いていない告知・航路に無い港・終点で折り返す告知は読まない。
   1つの便に違う折り返し港の告知が2つあれば、その便は読まない
 - 便は (航路, 港の出港日) から始発港の出港日を出して合わせる（同じ航路を1日に2回走らない。SAME_VOYAGE と同じ前提）
+
+時刻（specs/28-turnback-times）:
+- 条件付・遅延にした行の出港時刻は、告知にその港・その日の「HH:MM発」がちょうど1つあればその時刻
+  （「12/25(金)喜界3:00着/3:30発」→ 喜界の 12/25 上りは 3:30 発）。船に折り返しの告知が1つのときだけ読む
+- 着の時刻は書かない（None。画面に出ない）。折り返す便は終点に着かず、反対方向の便は戻る日が便検索の着の日と
+  違うことがあり、DB の着日時から始発港の出港日を出す決まり（24-marue-detail-times R3）を崩すため
 """
 
 import re
-from datetime import date, timedelta
+from dataclasses import replace
+from datetime import date, datetime, timedelta
 
 from scraper.db.models import OperationStatusEnum, RouteStop
 from scraper.scrapers.marue_ferry.common import (
     TURNBACK,
+    TURNBACK_TIME,
     TurnbackVoyage,
     nearest_date,
 )
@@ -42,12 +50,14 @@ class TurnbackMixin(MarueState):
         today = getattr(self, "_valid_date", None) or date.today()
         details = getattr(self, "_ship_details", {})
         found: dict[tuple[str, int, date], TurnbackVoyage | None] = {}
+        texts: dict[str, str] = {}
         for ship in getattr(self, "_ships", {}).values():
             parts = [ship.excerpt or ""]
             html = details.get(ship.name)
             if html:
                 parts += [detail_heading(html) or "", detail_body(html) or ""]
-            for line in "\n".join(parts).split("\n"):
+            texts[ship.name] = "\n".join(parts)
+            for line in texts[ship.name].split("\n"):
                 line = line.strip()
                 if not line or any(w in line for w in _HYPOTHETICAL):
                     continue
@@ -68,7 +78,66 @@ class TurnbackMixin(MarueState):
                             date=str(voyage.departure_date),
                         )
                         found[key] = None
-        return tuple(v for v in found.values() if v is not None)
+        voyages = [v for v in found.values() if v is not None]
+        # 時刻は、船に折り返しの告知が1つのときだけ（どの便の時刻か分かるように）
+        return tuple(
+            replace(v, times=self._read_turnback_times(texts[v.ship_name], today))
+            if sum(w.ship_name == v.ship_name for w in voyages) == 1
+            else v
+            for v in voyages
+        )
+
+    def _read_turnback_times(
+        self, text: str, today: date
+    ) -> tuple[tuple[int, datetime | None, datetime | None], ...]:
+        """告知の「M/D(曜)港HH:MM着/HH:MM発」→ (port_id, 着, 発) の並び。港が読めない・時刻の無いものは捨てる。"""
+        times: list[tuple[int, datetime | None, datetime | None]] = []
+        for m in TURNBACK_TIME.finditer(text):
+            if m.group("arr") is None and m.group("dep") is None:
+                continue
+            d = nearest_date(int(m.group("month")), int(m.group("day")), today)
+            ports = self._resolver.find_occurrences(m.group("port"))
+            if d is None or not ports:
+                continue
+
+            def at(hour: str | None, minute: str | None) -> datetime | None:
+                if hour is None or minute is None:
+                    return None
+                h, mi = int(hour), int(minute)
+                if h > 23 or mi > 59:
+                    return None
+                return datetime(d.year, d.month, d.day, h, mi)
+
+            entry = (
+                ports[-1][2].id,
+                at(m.group("arr"), m.group("arr_min")),
+                at(m.group("dep"), m.group("dep_min")),
+            )
+            if (entry[1] is not None or entry[2] is not None) and entry not in times:
+                times.append(entry)
+        return tuple(times)
+
+    def _turnback_times(
+        self,
+        ship_name: str,
+        route_id: int,
+        port_id: int,
+        d: date,
+        departure_at: datetime | None,
+        arrival_at: datetime | None,
+    ) -> tuple[datetime | None, datetime | None]:
+        """折り返し運航で条件付・遅延にした行の (出港, 着)。それ以外の行は渡した時刻のまま（28-turnback-times）。"""
+        found = self._turnback_match(ship_name, route_id, port_id, d)
+        if found is None or found[0] != OperationStatusEnum.delayed:
+            return departure_at, arrival_at
+        departures = {
+            dep
+            for p, _, dep in found[1].times
+            if p == port_id and dep is not None and dep.date() == d
+        }
+        if len(departures) == 1:
+            departure_at = next(iter(departures))
+        return departure_at, None
 
     def _turnback_voyage(
         self, ship_name: str, m: re.Match[str], line: str, today: date

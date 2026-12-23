@@ -38,6 +38,7 @@ __all__ = [
     "AnnouncedVoyage",
     "TurnbackVoyage",
     "TURNBACK",
+    "TURNBACK_TIME",
     "WEEKDAYS",
     "nearest_date",
     "parse_search_datetime",
@@ -142,6 +143,8 @@ class TurnbackVoyage:
     departure_date: date  # 始発港の出港日
     turn_port_id: int
     sentence: str  # 告知の行（status_detail に入れる）
+    # 告知の港ごとの時刻 (port_id, 着, 発)。同じ港が2回出てくる（始発港の発と、戻ってきた着）こともある
+    times: tuple[tuple[int, datetime | None, datetime | None], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -232,6 +235,15 @@ TURNBACK = re.compile(
     r"(?P<month>\d{1,2})(?:月|/)(?P<day>\d{1,2})日?\s*[(（][^)）]*[)）]"
     r"(?P<origin>[^。\n⇒→]{0,40}?)発[^。\n]{0,20}?"
     r"(?P<turn>[一-龥々ァ-ヶー]+?)\s*折り?返し?(?:運航|運行)"
+)
+
+# 折り返し運航の告知の時刻（specs/28-turnback-times）。行の頭でなくてもよい（<br> の段落は1行につながる）。
+# 「12/24(木)北埠頭(鹿児島本港)16:00発」「12/25(金)喜界3:00着/3:30発」「12/25(金)北埠頭(鹿児島本港)15:00着」
+TURNBACK_TIME = re.compile(
+    r"(?P<month>\d{1,2})(?:月|/)(?P<day>\d{1,2})日?\s*[(（][^)）]*[)）]\s*"
+    r"(?P<port>[^\d\s/／⇒→。]+?)\s*(?=\d{1,2}[:：]\d{2}\s*[着発])"
+    r"(?:(?P<arr>\d{1,2})[:：](?P<arr_min>\d{2})\s*着)?\s*[/／]?\s*"
+    r"(?:(?P<dep>\d{1,2})[:：](?P<dep_min>\d{2})\s*発)?"
 )
 
 WEEKDAYS = "月火水木金土日"  # date.weekday() の順
