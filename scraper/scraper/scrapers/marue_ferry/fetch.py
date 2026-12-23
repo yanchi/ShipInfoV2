@@ -12,7 +12,8 @@
        ただし抜粋に便の行がある日付と、前回に船名つきで重い状態（欠航・運休・条件付）を付けた日付は、
        間隔に関係なく毎回検索する（公式の発表をすぐ反映し、行が消えたらすぐ運航予定に戻すため）
      - 検索の間に MARUE_SEARCH_DELAY_SECONDS 待つ
-  3. 船別詳細ページ: 各船の a[href] を GET（港別情報と臨時便の抽出に使う）
+  3. 船別詳細ページ: 各船の a[href] を GET（港別情報と臨時便・折り返し運航の抽出に使う）。
+     折り返し運航の告知で検索する日付を決めるので、便検索（2.）より先に読む
 
 検索結果（table.s-result tbody tr）:
     <td>鹿児島航路</td><td>フェリーあけぼの</td><td>2026年10月4日 05:50</td><td>2026年10月4日 19:00</td>
@@ -72,6 +73,24 @@ class FetchMixin(MarueState):
         resp.encoding = resp.apparent_encoding
         self._ships = self._parse_ships(resp.text)
         self._voyage_cache: dict[tuple[str, int, date, datetime | None], ShipInfo] = {}
+        # 船別詳細ページ（港別情報の抽出用。失敗しても続ける）。
+        # 折り返し運航の告知（27-turnback-voyage）から検索キーを決めるので、便検索より先に読む
+        self._ship_details: dict[str, str | None] = {}
+        for ship in self._ships.values():
+            if not ship.detail_url:
+                continue
+            try:
+                detail = self.http.get(ship.detail_url, timeout=30)
+                detail.raise_for_status()
+                detail.encoding = detail.apparent_encoding
+                self._ship_details[ship.name] = detail.text
+            except Exception as exc:
+                self._log.warning(
+                    "ship_detail_fetch_failed", ship=ship.name, error=str(exc)
+                )
+                self._ship_details[ship.name] = None
+
+        self.__dict__.pop("_turnback_cache", None)
         forced = self._voyage_search_keys(routes) | self._recorded_search_keys(routes)
 
         for offset in range(settings.marue_search_days_ahead + 1):
@@ -98,22 +117,6 @@ class FetchMixin(MarueState):
                         )
                         continue
                     self._searches[key] = self._search(start_code, end_code, d)
-
-        # 船別詳細ページ（港別情報の抽出用。失敗しても続ける）
-        self._ship_details: dict[str, str | None] = {}
-        for ship in self._ships.values():
-            if not ship.detail_url:
-                continue
-            try:
-                detail = self.http.get(ship.detail_url, timeout=30)
-                detail.raise_for_status()
-                detail.encoding = detail.apparent_encoding
-                self._ship_details[ship.name] = detail.text
-            except Exception as exc:
-                self._log.warning(
-                    "ship_detail_fetch_failed", ship=ship.name, error=str(exc)
-                )
-                self._ship_details[ship.name] = None
 
         # 船別詳細ページの臨時便（取れなかった船は None＝行も作らず、消しもしない）
         # （EXTRA_VOYAGES が False の会社は読まない。None なので行を作らず、消しもしない）
@@ -165,6 +168,8 @@ class FetchMixin(MarueState):
                         )
                         if first <= d <= last:
                             keys.add((route.id, stop.port_id, d))
+        # 折り返し運航の便と反対方向の便（specs/27-turnback-voyage FR-005）
+        keys |= {k for k in self._turnback_search_dates() if first <= k[2] <= last}
         return keys
 
     def _recorded_search_keys(self, routes: list[Route]) -> set[tuple[int, int, date]]:
