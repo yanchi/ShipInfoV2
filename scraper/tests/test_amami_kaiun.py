@@ -782,3 +782,140 @@ def test_turnback_time_other_day_is_not_used(db_session, amami_with_ports):
     assert kikai["status"] == OperationStatusEnum.delayed
     assert kikai["scheduled_departure_at"] == datetime(2026, 12, 25, 21, 0)
     assert kikai["scheduled_arrival_at"] is None
+
+
+@pytest.mark.parametrize(
+    "separator", ["  ", "　", "・", " ・ ", "、", ",", "，", "／", "/", "\n"]
+)
+@pytest.mark.parametrize("status", ["欠航", "平土野港(徳之島)条件付き運航"])
+def test_shared_status_with_reference_separators(scraper, separator, status):
+    """便参照の区切りだけで状態を確定しない。実例の空白・中点と派生の表記ゆれ。"""
+    excerpt = (
+        "12/25(金)北埠頭(鹿児島本港)発/下り便"
+        f"{separator}12/26(土)平土野(徳之島)発/上り便　{status}"
+    )
+    expected = (
+        OperationStatusEnum.cancelled
+        if status == "欠航"
+        else OperationStatusEnum.delayed
+    )
+    voyages = scraper._parse_voyages(excerpt)
+    assert [(v.departure_date, v.direction, v.status) for v in voyages] == [
+        (date(2026, 12, 25), "下り", expected),
+        (date(2026, 12, 26), "上り", expected),
+    ]
+    assert not any(v.from_midway for v in voyages)
+
+
+@pytest.mark.parametrize("separator", ["・", "、", "　"])
+def test_shared_status_does_not_cross_explicit_or_unknown_status(scraper, separator):
+    """独立した状態、または未解析の文は次の便の状態を逆流させない。"""
+    refs = (
+        "12/24(木)鹿児島発/下り便 通常運航"
+        f"{separator}12/25(金)平土野発/上り便 未確認の告知"
+        f"{separator}12/26(土)鹿児島発/下り便 欠航"
+    )
+    voyages = scraper._parse_voyages(refs)
+    assert [(v.departure_date.day, v.direction, v.status) for v in voyages] == [
+        (24, "下り", OperationStatusEnum.operating),
+        (26, "下り", OperationStatusEnum.cancelled),
+    ]
+
+
+@resp_mock.activate
+def test_20261224_mixed_turnback_and_cancelled_voyages(db_session, amami_with_ports):
+    """公式の実例を一緒に再生し、出港日と翌日寄港の既存行を全港で検証する。"""
+    from scraper.scrapers.marue_ferry import SEARCH_URL
+
+    company, ports = amami_with_ports
+    down, up = routes_of(db_session, company)
+    now = datetime(2026, 12, 24, 16, 1)
+    d25, d26 = date(2026, 12, 25), date(2026, 12, 26)
+    ship = "フェリーきかい"
+    for name, day, hour, minute in (
+        ("鹿児島", d25, 17, 30),
+        ("喜界", d26, 5, 0),
+        ("名瀬", d26, 7, 30),
+        ("古仁屋", d26, 10, 0),
+    ):
+        db_session.add(
+            DepartureStatus(
+                route_id=down.id,
+                port_id=ports[name].id,
+                departure_date=day,
+                ship_name=ship,
+                status=OperationStatusEnum.operating,
+                scheduled_departure_at=datetime.combine(
+                    day, datetime.min.time()
+                ).replace(hour=hour, minute=minute),
+                scheduled_arrival_at=datetime(2026, 12, 26, 12, 20),
+                content_hash="x" * 64,
+                source_url=SEARCH_URL,
+                scraped_at=now,
+                checked_at=now,
+            )
+        )
+    db_session.commit()
+    day26, day27 = "2026年12月26日", "2026年12月27日"
+    searches = {
+        **TB_SEARCHES,
+        **down_voyage(ship, D1225, day26),
+        **up_voyage(ship, day26, day27),
+    }
+    searches[(KAGOSHIMA, HETONO, D1225)] = search_html(
+        [amami(ship, D1225 + " 17:30", day26 + " 12:20")]
+    )
+    mock_search(searches)
+    resp_mock.add(
+        resp_mock.GET,
+        AMAMI_URL,
+        body=read_fixture("amami/amami_20261224_excerpt.html"),
+    )
+    for url, name in (
+        ("https://www.aline-ferry.com/status/route-amami/ferry-amami/29837/", "amami"),
+        ("https://www.aline-ferry.com/status/route-amami/ferry-kikai/29550/", "kikai"),
+    ):
+        resp_mock.add(
+            resp_mock.GET,
+            url,
+            body=read_fixture(f"amami/ship_detail_{name}_20261224.html"),
+        )
+    scraper = AmamiKaiun(db_session, company.id)
+    with amami_now(now):
+        scraper.parse(scraper.fetch())
+        departures = scraper.parse_departures()
+        scraper._upsert_departures(departures)
+    for route, name, day in (
+        (down, "鹿児島", d25),
+        *((down, name, d26) for name in ("喜界", "名瀬", "古仁屋")),
+        *((up, name, d26) for name in ("平土野", "古仁屋", "名瀬", "喜界")),
+    ):
+        row = find(departures, route, ports[name], day)
+        assert row["ship_name"] == ship
+        assert row["status"] == OperationStatusEnum.cancelled, (route.id, name, day)
+        stored = db_session.execute(
+            select(DepartureStatus).where(
+                DepartureStatus.route_id == route.id,
+                DepartureStatus.port_id == ports[name].id,
+                DepartureStatus.departure_date == day,
+                DepartureStatus.ship_name == ship,
+            )
+        ).scalar_one()
+        assert stored.status == OperationStatusEnum.cancelled
+    # 別船の折り返し・抜港を欠航に変えない。
+    for name in ("名瀬", "古仁屋"):
+        row = find(departures, down, ports[name], d25)
+        assert row["ship_name"] == "フェリーあまみ"
+        assert row["status"] == OperationStatusEnum.skipped
+    row = find(departures, up, ports["喜界"], d25)
+    assert row["ship_name"] == "フェリーあまみ"
+    assert row["status"] == OperationStatusEnum.delayed
+    assert row["scheduled_departure_at"] == datetime(2026, 12, 25, 3, 30)
+
+
+def test_reference_separators_without_status_still_warn(scraper, capture_logs):
+    assert (
+        scraper._parse_voyages("12/25(金)鹿児島発/下り便・12/26(土)平土野発/上り便・")
+        == ()
+    )
+    assert any(e["event"] == "voyage_status_missing" for e in capture_logs)

@@ -2661,3 +2661,40 @@ def test_extra_row_flag_ignores_ports_before_first_call(db_session, marix_line_c
 
     (naze,) = _rows_for(records, ports, up, "名瀬")
     assert naze["skips_ports_after"] is False
+
+
+@resp_mock.activate
+def test_20261224_actual_route_change_and_normal_upstream(
+    db_session, marix_line_company
+):
+    """実際の一覧＋詳細。下り翌日港は経路変更と抜港、同日の上りは通常運航。"""
+    ports = setup_port_master(db_session, marix_line_company)
+    resp_mock.add(
+        resp_mock.GET, SOURCE_URL, body=read_fixture("marix/list_20261224.html")
+    )
+    for direction in ("downstream", "upstream"):
+        resp_mock.add(
+            resp_mock.GET,
+            f"https://marixline.com/service/{direction}20261224/",
+            body=read_fixture(f"marix/{direction}_20261224.html"),
+        )
+    scraper = MarixLine(db_session, marix_line_company.id)
+    with patch("scraper.scrapers.marix_line.date", _make_date_mock(date(2026, 12, 24))):
+        scraper.parse(scraper.fetch())
+        records = scraper.parse_departures()
+    down, up = _routes(db_session, marix_line_company)
+    rows = _by_port(records, ports, down)
+    assert set(rows) == {"鹿児島", "名瀬", "亀徳", "和泊", "与論", "本部"}
+    for name in ("鹿児島", "名瀬", "亀徳"):
+        assert rows[name]["status"] == OperationStatusEnum.delayed
+    for name in ("和泊", "与論", "本部"):
+        assert rows[name]["status"] == OperationStatusEnum.skipped
+        assert "寄港しません" in rows[name]["status_detail"]
+    assert rows["鹿児島"]["departure_date"] == date(2026, 12, 24)
+    for name in ("名瀬", "亀徳", "和泊", "与論", "本部"):
+        assert rows[name]["departure_date"] == date(2026, 12, 25)
+    assert rows["鹿児島"]["scheduled_arrival_at"] == datetime(2026, 12, 25, 18)
+    up_rows = _by_port(records, ports, up)
+    assert set(up_rows) == {"那覇", "本部", "与論", "和泊", "亀徳", "名瀬"}
+    assert all(r["status"] == OperationStatusEnum.operating for r in up_rows.values())
+    assert all(r["departure_date"] == date(2026, 12, 24) for r in up_rows.values())

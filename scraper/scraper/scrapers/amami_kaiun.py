@@ -60,7 +60,9 @@ class AmamiKaiun(MarueFerry):
             pending.append(ref)
             end = refs[i + 1].start() if i + 1 < len(refs) else len(excerpt)
             text = excerpt[ref.end() : end].strip()
-            if not text:
+            # 状態のない便参照はまとめる。中点・読点・スラッシュだけも
+            # 便参照の区切り（2026-12-24 のきかい）であり、状態ではない。
+            if not text or re.fullmatch(r"[\s・、,，/／]+", text):
                 continue
             voyages.extend(self._amami_voyage_statuses(pending, text, today))
             pending = []
