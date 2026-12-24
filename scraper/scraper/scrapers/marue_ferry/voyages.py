@@ -410,9 +410,26 @@ class VoyagesMixin(MarueState):
             # 港別情報は見ない。前回その港に付けたステータスのまま（無ければその便で一番重いもの）
             arrival_at = self._current_voyage[ship_name][1]
             recorded = self._recorded_voyage(ship_name, route_id, arrival_at)
-            if (port_id, d) in recorded.ports:
-                return recorded.ports[(port_id, d)]
-            return ship.status, recorded.worst_detail
+            status, detail = recorded.ports.get(
+                (port_id, d), (ship.status, recorded.worst_detail)
+            )
+            # 以前読めなかった別便の告知を船タグで誤適用した行だけ取り消す。
+            # 出港済みの行は保存時の freeze で維持する。
+            if (
+                status == OperationStatusEnum.cancelled
+                and detail == original.excerpt
+                and original.voyages
+                and not ship.tag_over_recorded
+                and all(
+                    v.direction != self._directions[route_id] for v in original.voyages
+                )
+                and any(
+                    st == OperationStatusEnum.operating
+                    for st, _ in recorded.ports.values()
+                )
+            ):
+                return OperationStatusEnum.operating, None
+            return status, detail
         if ship.assumed_operating:
             return OperationStatusEnum.operating, None
         line_status = self._line_port_status(ship, ship.line_ports, port_id)
