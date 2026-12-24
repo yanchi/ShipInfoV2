@@ -334,20 +334,50 @@ class ExtraMixin(MarueState):
             if heading:
                 current = (text, heading.group("direction"), [])
                 blocks.append(current)
+            elif text == f"【{ship_name}臨時便】":
+                current = (text, "", [])
+                blocks.append(current)
             elif text.startswith(("【", "《")):
                 current = None
             elif current is not None:
-                current[2].append(text)
+                if not current[1] and text.startswith(
+                    ("※那覇港での乗船手続き時間", "*", "<お問い合わせ先>")
+                ):
+                    current = None
+                else:
+                    current[2].append(text)
 
         voyages: list[ExtraVoyage] = []
         complete = True
         for heading, direction, lines in blocks:
+            if not direction:
+                direction = self._extra_direction_from_endpoints(lines)
             voyage = self._build_extra_voyage(ship_name, heading, direction, lines)
             if voyage is None:
                 complete = False
             else:
                 voyages.append(voyage)
         return ExtraParse(tuple(voyages), complete)
+
+    def _extra_direction_from_endpoints(self, lines: list[str]) -> str:
+        """船名だけの臨時便見出しは、始発・終点が一意に合う航路だけを使う。"""
+        matches = [
+            EXTRA_STOP.match(line)
+            for line in lines
+            if line and not line.startswith("※")
+        ]
+        if len(matches) < 2 or any(m is None for m in matches):
+            return ""
+        first = self._resolver.resolve(matches[0].group("port"))
+        last = self._resolver.resolve(matches[-1].group("port"))
+        if first is None or last is None:
+            return ""
+        directions = [
+            self._directions[rid]
+            for rid, stops in self._stops.items()
+            if stops and stops[0].port_id == first.id and stops[-1].port_id == last.id
+        ]
+        return directions[0] if len(directions) == 1 else ""
 
     def _build_extra_voyage(
         self, ship_name: str, heading: str, direction: str, lines: list[str]
@@ -369,15 +399,15 @@ class ExtraMixin(MarueState):
             return None
         today = getattr(self, "_valid_date", None) or date.today()
         stops: list[ExtraStop] = []
-        skip_note: str | None = None
+        notes: list[str] = []
         last_order = -1
         last_time: datetime | None = None
         for line in lines:
             if not line:
                 continue
             if line.startswith("※"):
-                if EXTRA_SKIP_NOTE.search(line):
-                    skip_note = line
+                if EXTRA_SKIP_NOTE.search(line) or line == "※条件付き運航":
+                    notes.append(line)
                 continue
             m = EXTRA_STOP.match(line)
             day = (
@@ -424,4 +454,4 @@ class ExtraMixin(MarueState):
         ):
             unreadable(lines[-1] if lines else "")
             return None
-        return ExtraVoyage(ship_name, route_id, tuple(stops), skip_note)
+        return ExtraVoyage(ship_name, route_id, tuple(stops), "\n".join(notes) or None)

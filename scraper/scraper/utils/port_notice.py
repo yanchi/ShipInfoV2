@@ -107,7 +107,7 @@ def detail_body(detail_html: str) -> str | None:
         if BOILERPLATE_MARKER in text:
             return "\n".join(texts)
         if text.startswith("【"):
-            in_extra = text.startswith("【臨時便")
+            in_extra = text.startswith("【臨時便") or text.endswith("臨時便】")
         if text and not in_extra:
             texts.append(text)
     # 定型の注意書きが無い → status-archive の終わりまでを本文にする（2026-12-19 あけぼのの抜港の案内）
