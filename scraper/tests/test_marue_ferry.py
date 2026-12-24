@@ -4200,7 +4200,13 @@ def test_20261224_slash_announcements_and_named_extra(db_session, marue_with_por
         ),
         **_voyage_searches(
             NAMINOUE,
-            {KAMETOKU: "2026年12月26日 09:40"},
+            {
+                NAZE: "2026年12月26日 05:50",
+                KAMETOKU: "2026年12月26日 09:40",
+                WADOMARI: "2026年12月26日 12:00",
+                YORON: "2026年12月26日 14:10",
+                MOTOBU: "2026年12月26日 17:10",
+            },
             NAHA,
             "2026年12月26日",
             "2026年12月26日 19:00",
@@ -4249,10 +4255,21 @@ def test_20261224_slash_announcements_and_named_extra(db_session, marue_with_por
     assert "条件付き運航" in extra[0]["status_detail"]
     assert "寄港いたしません" in extra[0]["status_detail"]
     assert (
-        find(departures, down, ports["亀徳"], date(2026, 12, 26), NAMINOUE)["status"]
+        find(departures, down, ports["鹿児島"], date(2026, 12, 25), NAMINOUE)["status"]
         == OperationStatusEnum.cancelled
     )
-    assert (KAMETOKU, NAHA, "2026年12月26日") in search_calls()
+    for name, code in (
+        ("名瀬", NAZE),
+        ("亀徳", KAMETOKU),
+        ("和泊", WADOMARI),
+        ("与論", YORON),
+        ("本部", MOTOBU),
+    ):
+        assert (
+            find(departures, down, ports[name], date(2026, 12, 26), NAMINOUE)["status"]
+            == OperationStatusEnum.cancelled
+        )
+        assert (code, NAHA, "2026年12月26日") in search_calls()
 
 
 def test_named_extra_does_not_apply_notices_to_regular_voyage(
