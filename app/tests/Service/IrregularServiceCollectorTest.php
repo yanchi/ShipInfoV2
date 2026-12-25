@@ -85,6 +85,21 @@ class IrregularServiceCollectorTest extends TestCase
             ->setScheduledDepartureAt($time === null ? null : new \DateTime("$date $time"));
     }
 
+    public function testRoundtripExtraHasActualDestinationInMail(): void
+    {
+        $extra = $this->departure($this->route, '2026-10-07', '鹿児島', OperationStatusEnum::Extra, '09:00', '波之上')
+            ->setActualArrivalPort((new Port())->setName('名瀬'));
+        $items = $this->collector->build(
+            [$this->operation($this->route, '2026-10-07', OperationStatusEnum::Cancelled)],
+            [$extra],
+        );
+        $this->assertCount(2, $items);
+        $this->assertSame('下り（那覇行き）', $items[0]->directionLabel());
+        $this->assertSame('欠航', $items[0]->statusText());
+        $this->assertSame('下り（名瀬行き）', $items[1]->directionLabel());
+        $this->assertSame('臨時便あり', $items[1]->statusText());
+    }
+
     public function testRouteCancelledWithoutPorts(): void
     {
         $items = $this->collector->build([$this->operation($this->route, '2026-10-07', OperationStatusEnum::Cancelled, '台風接近のため')], []);

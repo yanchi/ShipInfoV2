@@ -113,12 +113,16 @@ final readonly class PortBoardDay
                     }
                     $skipsPorts = $skipsPorts || $entry->skipsPortsAfter;
                     if ($first === null || $entry->departureAt < $first['at']) {
-                        $first = ['port' => $row->port->getName(), 'at' => $entry->departureAt];
+                        $first = [
+                            'port'    => $row->port->getName(),
+                            'at'      => $entry->departureAt,
+                            'arrival' => str_ends_with($d->sectionKey, '-extra') ? $d->arrivalPortName : null,
+                        ];
                     }
                 }
             }
         }
 
-        return $first === null ? null : new PortBoardExtraDeparture($first['port'], $first['at'], $skipsPorts);
+        return $first === null ? null : new PortBoardExtraDeparture($first['port'], $first['at'], $skipsPorts, $first['arrival']);
     }
 }

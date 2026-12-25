@@ -58,7 +58,12 @@ class IrregularServiceCollector
             if ($route === null || $status === null || !$status->isIrregular()) {
                 continue;
             }
-            $portRows[$this->key((int) $route->getId(), $departureStatus->getDepartureDate())][] = $departureStatus;
+            $key     = $this->key((int) $route->getId(), $departureStatus->getDepartureDate());
+            $arrival = $departureStatus->getActualArrivalPort()?->getName();
+            if ($arrival !== null && $arrival !== $route->getDestinationPort()) {
+                $key .= '|' . $arrival;
+            }
+            $portRows[$key][] = $departureStatus;
         }
 
         $items = [];
@@ -77,7 +82,8 @@ class IrregularServiceCollector
                 continue;
             }
 
-            $item = new IrregularService($company, $route, \DateTimeImmutable::createFromInterface($date), $routeStatus, $ports);
+            $arrival = $routeStatus === null ? ($portRows[$key][0] ?? null)?->getActualArrivalPort()?->getName() : null;
+            $item    = new IrregularService($company, $route, \DateTimeImmutable::createFromInterface($date), $routeStatus, $ports, $arrival);
             if ($item->isRouteIrregular() || $ports !== []) {
                 $items[] = $item;
             }

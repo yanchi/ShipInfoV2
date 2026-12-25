@@ -16,6 +16,7 @@ from scraper.scrapers.marue_ferry.common import (
     VOYAGE_LINE,
     VOYAGE_STATUS_END,
     nearest_date,
+    WEEKDAYS,
 )
 from scraper.scrapers.marue_ferry.state import MarueState
 
@@ -117,6 +118,37 @@ class ShipsMixin(MarueState):
                     ),
                 )
             )
+        # 出港港と時刻だけで欠航を示す公式告知。臨時便の参照を定期便の状態にしない。
+        for line in re.split(r"■|\n", excerpt):
+            m = re.fullmatch(
+                r"\s*(\d{1,2})月(\d{1,2})日[(（]([日月火水木金土])[)）]\s*"
+                r"([^\d]+?)\s*(\d{1,2})[:：](\d{2})発\s*(?:…|\.{3})+\s*(欠航|運休)\s*",
+                line,
+            )
+            if m is None:
+                continue
+            month, day, weekday, place, hour, minute, word = m.groups()
+            d = nearest_date(int(month), int(day), today)
+            port = self._resolver.resolve(place.strip())
+            if (
+                d is None
+                or WEEKDAYS[d.weekday()] != weekday
+                or port is None
+                or int(hour) > 23
+                or int(minute) > 59
+            ):
+                continue
+            directions = [
+                self._directions[rid]
+                for rid, stops in self._stops.items()
+                if stops and stops[0].port_id == port.id
+            ]
+            if len(directions) != 1:
+                continue
+            status, conditional, changed = self._classify([word])
+            voyage = VoyageStatus(d, directions[0], status, conditional, changed)
+            if voyage not in voyages:
+                voyages.append(voyage)
         return tuple(voyages)
 
     def _is_from_midway(self, place: str, direction: str) -> bool:

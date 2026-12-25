@@ -100,7 +100,7 @@ def detail_body(detail_html: str) -> str | None:
         return None
     texts: list[str] = []
     in_extra = False  # 【臨時便…】から次の【…】の手前まで読み飛ばす
-    for el in h4.find_all_next(["p", "li"]):
+    for el in h4.find_all_next(["p", "li", "h4"]):
         if archive not in el.parents:
             break
         text = el.get_text(" ", strip=True)

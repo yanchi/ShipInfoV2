@@ -33,6 +33,7 @@ final readonly class IrregularService
         public \DateTimeImmutable $date,
         public ?OperationStatus $routeStatus,
         public array $ports,
+        public ?string $actualArrivalPortName = null,
     ) {
     }
 
@@ -44,7 +45,7 @@ final readonly class IrregularService
 
     public function directionLabel(): string
     {
-        return $this->route->getDirection()?->labelWithArrival($this->route->getDestinationPort()) ?? $this->route->getName();
+        return $this->route->getDirection()?->labelWithArrival($this->actualArrivalPortName ?? $this->route->getDestinationPort()) ?? $this->route->getName();
     }
 
     public function statusText(): string

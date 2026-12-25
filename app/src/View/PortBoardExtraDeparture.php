@@ -12,6 +12,7 @@ final readonly class PortBoardExtraDeparture
         public string $portName,
         public \DateTimeInterface $departureAt,
         public bool $skipsPorts = false,
+        public ?string $actualArrivalPortName = null,
     ) {
     }
 }

@@ -179,6 +179,7 @@ class ExtraVoyage:
     stops: tuple[ExtraStop, ...]
     # 「※ …寄港いたしません。」の文（行の詳細に使う）
     skip_note: str | None
+    roundtrip_leg: bool = False
 
 
 @dataclass(frozen=True)

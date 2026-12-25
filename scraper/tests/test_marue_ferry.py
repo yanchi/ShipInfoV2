@@ -25,6 +25,7 @@ from scraper.scrapers.marue_ferry import (
     KAGOSHIMA_URL,
     SEARCH_URL,
     ExtraStop,
+    ExtraParse,
     ExtraVoyage,
     MarueFerry,
 )
@@ -4286,5 +4287,250 @@ def test_named_extra_does_not_apply_notices_to_regular_voyage(
     assert bad != html
     with fixed_now(datetime(2026, 12, 24, 11, 41)):
         parsed = scraper._parse_extra_voyages(bad, "フェリーあけぼの")
+    assert not parsed.complete
+    assert not parsed.voyages
+
+
+ROUNDTRIP_URL = (
+    "https://www.aline-ferry.com/status/route-kagoshima/ferry-naminoue/29900/"
+)
+
+
+@resp_mock.activate
+def test_20261225_timed_cancellations_and_roundtrip_extra(db_session, marue_with_ports):
+    company, ports = marue_with_ports
+    down, up = routes_of(db_session, company)
+    now = datetime(2026, 12, 25, 13)
+    d25, d26, d27 = (date(2026, 12, i) for i in (25, 26, 27))
+    up_times = {
+        "那覇": "07:00",
+        "本部": "09:20",
+        "与論": "12:10",
+        "和泊": "14:40",
+        "亀徳": "17:00",
+        "名瀬": "21:20",
+    }
+    for name, tm in up_times.items():
+        db_session.add(
+            DepartureStatus(
+                route_id=up.id,
+                port_id=ports[name].id,
+                departure_date=d27,
+                ship_name=NAMINOUE,
+                status=None,
+                content_hash="x" * 64,
+                scheduled_departure_at=datetime.fromisoformat(f"2026-12-27T{tm}"),
+                scheduled_arrival_at=datetime(2026, 12, 28, 8, 30),
+                source_url=SEARCH_URL,
+                scraped_at=now,
+                checked_at=now,
+            )
+        )
+    db_session.commit()
+    searches = {
+        **_voyage_searches(
+            NAMINOUE,
+            {KAGOSHIMA: "2026年12月25日 18:00"},
+            NAHA,
+            "2026年12月25日",
+            "2026年12月26日 19:00",
+        ),
+        **_voyage_searches(
+            NAMINOUE,
+            {
+                NAZE: "2026年12月26日 05:50",
+                KAMETOKU: "2026年12月26日 09:40",
+                WADOMARI: "2026年12月26日 12:00",
+                YORON: "2026年12月26日 14:10",
+                MOTOBU: "2026年12月26日 17:10",
+            },
+            NAHA,
+            "2026年12月26日",
+            "2026年12月26日 19:00",
+        ),
+        **_voyage_searches(
+            NAMINOUE,
+            {
+                code: f"2026年12月27日 {tm}"
+                for code, tm in zip(
+                    (NAHA, MOTOBU, YORON, WADOMARI, KAMETOKU, NAZE), up_times.values()
+                )
+            },
+            KAGOSHIMA,
+            "2026年12月27日",
+            "2026年12月28日 08:30",
+        ),
+        **_voyage_searches(
+            "フェリーあけぼの",
+            {KAGOSHIMA: "2026年12月27日 18:00"},
+            NAHA,
+            "2026年12月27日",
+            "2026年12月28日 19:00",
+        ),
+    }
+    mock_search(searches)
+    resp_mock.add(
+        resp_mock.GET,
+        KAGOSHIMA_URL,
+        body=read_fixture("marue/kagoshima_20261225_excerpt.html"),
+    )
+    resp_mock.add(
+        resp_mock.GET,
+        ROUNDTRIP_URL,
+        body=read_fixture("marue/ship_detail_naminoue_20261225.html"),
+    )
+    resp_mock.add(
+        resp_mock.GET,
+        "https://www.aline-ferry.com/status/route-kagoshima/ferry-akebono/20975/",
+        body=read_fixture("marue/ship_detail_akebono_20261224.html"),
+    )
+    scraper = MarueFerry(db_session, company.id)
+    with fixed_now(now):
+        scraper.parse(scraper.fetch())
+        departures = scraper.parse_departures()
+        scraper._upsert_departures(departures)
+    for name in ("那覇", "本部", "与論", "和泊", "亀徳"):
+        assert (
+            find(departures, up, ports[name], d27, NAMINOUE)["status"]
+            == OperationStatusEnum.cancelled
+        )
+    assert (
+        find(departures, down, ports["鹿児島"], d25, NAMINOUE)["status"]
+        == OperationStatusEnum.cancelled
+    )
+    for name in ("名瀬", "亀徳", "和泊", "与論", "本部"):
+        assert (
+            find(departures, down, ports[name], d26, NAMINOUE)["status"]
+            == OperationStatusEnum.cancelled
+        )
+    extras = [r for r in departures if r["source_url"] == ROUNDTRIP_URL]
+    assert len(extras) == 2
+    for route, port, arrival_port, dep, arr in (
+        (
+            down,
+            "鹿児島",
+            "名瀬",
+            datetime(2026, 12, 27, 9),
+            datetime(2026, 12, 27, 20, 30),
+        ),
+        (
+            up,
+            "名瀬",
+            "鹿児島",
+            datetime(2026, 12, 27, 21, 20),
+            datetime(2026, 12, 28, 8, 30),
+        ),
+    ):
+        row = find(extras, route, ports[port], d27, NAMINOUE)
+        assert row["status"] == OperationStatusEnum.extra
+        assert row["scheduled_departure_at"] == dep
+        assert row["scheduled_arrival_at"] == arr
+        assert row["actual_arrival_port_id"] == ports[arrival_port].id
+        saved = db_session.execute(
+            select(DepartureStatus).where(
+                DepartureStatus.route_id == route.id,
+                DepartureStatus.port_id == ports[port].id,
+                DepartureStatus.departure_date == d27,
+                DepartureStatus.ship_name == NAMINOUE,
+            )
+        ).scalar_one()
+        assert saved.status == OperationStatusEnum.extra
+        assert saved.actual_arrival_port_id == ports[arrival_port].id
+    assert (
+        find(departures, down, ports["鹿児島"], d27, "フェリーあけぼの")["status"]
+        != OperationStatusEnum.cancelled
+    )
+
+
+@pytest.mark.parametrize("before_departure", [True, False])
+def test_roundtrip_withdrawal_does_not_erase_started_return(
+    db_session, marue_with_ports, before_departure
+):
+    company, ports = marue_with_ports
+    down, up = routes_of(db_session, company)
+    scraper = MarueFerry(db_session, company.id)
+    now = datetime(2026, 12, 27, 8 if before_departure else 10)
+    d = now.date()
+    for route, port, dest, dep, arr in (
+        (
+            down,
+            "鹿児島",
+            "名瀬",
+            datetime(2026, 12, 27, 9),
+            datetime(2026, 12, 27, 20, 30),
+        ),
+        (
+            up,
+            "名瀬",
+            "鹿児島",
+            datetime(2026, 12, 27, 21, 20),
+            datetime(2026, 12, 28, 8, 30),
+        ),
+    ):
+        db_session.add(
+            DepartureStatus(
+                route_id=route.id,
+                port_id=ports[port].id,
+                departure_date=d,
+                ship_name=NAMINOUE,
+                status=OperationStatusEnum.extra,
+                actual_arrival_port_id=ports[dest].id,
+                content_hash="x" * 64,
+                scheduled_departure_at=dep,
+                scheduled_arrival_at=arr,
+                source_url=ROUNDTRIP_URL,
+                scraped_at=now,
+                checked_at=now,
+            )
+        )
+    db_session.commit()
+    scraper._extra_voyages = {NAMINOUE: ExtraParse((), True)}
+    scraper._valid_date = d
+    scraper._parse_now = now
+    rec = dict(
+        route_id=up.id,
+        port_id=ports["名瀬"].id,
+        departure_date=d,
+        ship_name=NAMINOUE,
+        status=OperationStatusEnum.cancelled,
+        scheduled_departure_at=datetime(2026, 12, 27, 21, 20),
+        scheduled_arrival_at=datetime(2026, 12, 28, 8, 30),
+        source_url=SEARCH_URL,
+        freeze_after_departure=True,
+    )
+    with fixed_now(now):
+        scraper._upsert_departures(scraper._protect_roundtrip_rows([rec], now))
+    saved = (
+        db_session.execute(
+            select(DepartureStatus).where(DepartureStatus.ship_name == NAMINOUE)
+        )
+        .scalars()
+        .all()
+    )
+    if before_departure:
+        assert len(saved) == 1
+        assert saved[0].status == OperationStatusEnum.cancelled
+        assert saved[0].actual_arrival_port_id is None
+    else:
+        assert len(saved) == 2
+        assert all(r.status == OperationStatusEnum.extra for r in saved)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("12月27日(日)名瀬港</td>", "12月27日(月)名瀬港</td>"),
+        ("20:30(入港)/21:20(出港)", "22:30(入港)/21:20(出港)"),
+        ("12月27日(日)　名瀬港21:20発", "12月27日(日)　名瀬港21:30発"),
+        ("12月28日(月)鹿児島新港</td>", "12月28日(月)那覇港</td>"),
+    ],
+)
+def test_roundtrip_invalid_table_is_not_guessed(db_session, marue_with_ports, old, new):
+    company, _ = marue_with_ports
+    scraper = MarueFerry(db_session, company.id)
+    html = read_fixture("marue/ship_detail_naminoue_20261225.html")
+    assert old in html
+    with fixed_now(datetime(2026, 12, 25, 13)):
+        parsed = scraper._parse_extra_voyages(html.replace(old, new), NAMINOUE)
     assert not parsed.complete
     assert not parsed.voyages

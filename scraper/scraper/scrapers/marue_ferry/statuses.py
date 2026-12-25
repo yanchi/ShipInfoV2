@@ -307,6 +307,7 @@ class StatusesMixin(MarueState):
                 )
 
         records.extend(self._extra_records(records, now))
+        records = self._protect_roundtrip_rows(records, now)
         self._log.info("parsed_departures", records=len(records))
         return records
 
