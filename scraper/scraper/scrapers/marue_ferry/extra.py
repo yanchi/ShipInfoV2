@@ -14,6 +14,7 @@
       （出港済みの便・始発港の行が無い便は残す）。replace_scope は付けない（便検索の整理で消えないように）
 """
 
+import re
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 
@@ -81,10 +82,18 @@ class ExtraMixin(MarueState):
                     if not today <= key[2] <= last:
                         continue
                     searched = by_key.get(key)
-                    if searched is not None:
+                    replace_cancelled = (
+                        voyage.roundtrip_leg
+                        and searched is not None
+                        and searched["status"] == OperationStatusEnum.cancelled
+                        and searched["scheduled_departure_at"] == departure_at
+                        and searched["scheduled_arrival_at"]
+                        == voyage.stops[-1].arrival_at
+                    )
+                    if searched is not None and not replace_cancelled:
                         self._note_extra_conflict(searched, voyage, departure_at)
                         continue
-                    if key[1:3] in recorded:
+                    if searched is None and key[1:3] in recorded:
                         continue
                     if key in seen:
                         # 同じ船・港・出港日に臨時便が2本。キーは1つしか持てないので先の1本だけ作る
@@ -98,23 +107,78 @@ class ExtraMixin(MarueState):
                         )
                         continue
                     seen.add(key)
-                    result.append(
-                        {
-                            "route_id": key[0],
-                            "port_id": key[1],
-                            "departure_date": key[2],
-                            "ship_name": ship_name,
-                            "status": status,
-                            "status_detail": detail,
-                            "scheduled_departure_at": departure_at,
-                            "scheduled_arrival_at": voyage.stops[-1].arrival_at,
-                            "operated_by_company_id": None,
-                            "source_url": self._ships[ship_name].detail_url,
-                            "skips_ports_after": skips_after,
-                            "freeze_after_departure": True,
-                        }
-                    )
+                    record = {
+                        "route_id": key[0],
+                        "port_id": key[1],
+                        "departure_date": key[2],
+                        "ship_name": ship_name,
+                        "status": status,
+                        "status_detail": detail,
+                        "scheduled_departure_at": departure_at,
+                        "scheduled_arrival_at": voyage.stops[-1].arrival_at,
+                        "operated_by_company_id": None,
+                        "source_url": self._ships[ship_name].detail_url,
+                        "skips_ports_after": skips_after,
+                        "freeze_after_departure": True,
+                    }
+                    if voyage.roundtrip_leg:
+                        record["actual_arrival_port_id"] = voyage.stops[-1].port_id
+                    if replace_cancelled:
+                        # 同時刻・同着港の欠航した定期便キーを、実際に出る臨時便に置換。
+                        searched.clear()
+                        searched.update(record)
+                    else:
+                        result.append(record)
         return result
+
+    def _protect_roundtrip_rows(self, records: list[dict], now: datetime) -> list[dict]:
+        """欠落した告知で出港済み往復や未取得・不正な表の臨時便を定期便に戻さない。"""
+        extra = getattr(self, "_extra_voyages", {})
+        route_ids = list(self._directions)
+        if not self.EXTRA_VOYAGES or not route_ids:
+            return records
+        rows = (
+            self.session.execute(
+                select(DepartureStatus).where(
+                    DepartureStatus.route_id.in_(route_ids),
+                    DepartureStatus.actual_arrival_port_id.is_not(None),
+                    DepartureStatus.scheduled_departure_at.is_not(None),
+                    DepartureStatus.departure_date >= now.date() - timedelta(days=1),
+                )
+            )
+            .scalars()
+            .all()
+        )
+        groups = {}
+        for row in rows:
+            groups.setdefault((row.ship_name, row.source_url), []).append(row)
+        protected = set()
+        for (ship, _), group in groups.items():
+            parsed = extra.get(ship)
+            origins = [
+                r
+                for r in group
+                if self._stops.get(r.route_id)
+                and self._stops[r.route_id][0].port_id == r.port_id
+            ]
+            # 往路が見えない場合も、出港済みとして保守的に保持する。
+            if (
+                parsed is None
+                or not parsed.complete
+                or len(origins) != 1
+                or origins[0].scheduled_departure_at <= now
+            ):
+                protected.update(
+                    (r.route_id, r.port_id, r.departure_date, r.ship_name)
+                    for r in group
+                )
+        return [
+            r
+            for r in records
+            if r.get("source_url") != SEARCH_URL
+            or (r["route_id"], r["port_id"], r["departure_date"], r["ship_name"])
+            not in protected
+        ]
 
     def _extra_skips_after(self, voyage: ExtraVoyage) -> list[bool]:
         """終点以外の港ごとに、その港を出たあと終点までに臨時便が寄らない港があるか（16-extra-skip-flag R2）。
@@ -186,8 +250,24 @@ class ExtraMixin(MarueState):
                 .scalars()
                 .all()
             )
+            partial = [r for r in rows if r.actual_arrival_port_id is not None]
+            for source_url in {r.source_url for r in partial}:
+                group = [r for r in partial if r.source_url == source_url]
+                origins_in_group = [
+                    r for r in group if r.port_id == origins.get(r.route_id)
+                ]
+                if (
+                    len(origins_in_group) == 1
+                    and origins_in_group[0].scheduled_departure_at > now
+                ):
+                    for row in group:
+                        key = (row.route_id, row.port_id, row.departure_date, ship_name)
+                        if today <= row.departure_date <= last and key not in written:
+                            self.session.delete(row)
             voyages: dict[tuple[int, datetime], list[DepartureStatus]] = {}
             for row in rows:
+                if row.actual_arrival_port_id is not None:
+                    continue
                 voyages.setdefault((row.route_id, row.scheduled_arrival_at), []).append(
                     row
                 )
@@ -217,7 +297,7 @@ class ExtraMixin(MarueState):
         """
         ship = self._ships.get(voyage.ship_name)
         extra = (OperationStatusEnum.extra, voyage.skip_note)
-        if ship is None or not ship.voyages:
+        if voyage.roundtrip_leg or ship is None or not ship.voyages:
             return extra
         origin_date = voyage.stops[0].departure_at.date()
         direction = self._directions.get(voyage.route_id)
@@ -357,7 +437,130 @@ class ExtraMixin(MarueState):
                 complete = False
             else:
                 voyages.append(voyage)
+        # 方向なしの見出し・表形式の折り返し臨時便（12/25 波之上）。
+        generic = [
+            h
+            for h in archive.select(".status-detail h4")
+            if h.get_text(strip=True) == "【臨時便】"
+        ]
+        if generic:
+            roundtrip = self._parse_roundtrip_extra(archive, ship_name)
+            if roundtrip is None:
+                complete = False
+                self._log.warning("extra_roundtrip_unreadable", ship=ship_name)
+            else:
+                voyages.extend(roundtrip)
         return ExtraParse(tuple(voyages), complete)
+
+    def _parse_roundtrip_extra(
+        self, archive, ship_name: str
+    ) -> tuple[ExtraVoyage, ExtraVoyage] | None:
+        """明示の出港2行と、同じ港へ戻る3行の運航表だけを受け付ける。
+
+        手続き・予約時刻は td の2行目以降なので読まない。表と見出しの出港参照が一致しない場合は作らない。
+        """
+        tables = archive.select(".status-detail table")
+        if len(tables) != 1:
+            return None
+        rows = tables[0].select("tr")
+        if len(rows) != 3:
+            return None
+        lines = []
+        for row in rows:
+            cells = row.find_all("td", recursive=False)
+            if len(cells) != 2:
+                return None
+            head = cells[0].get_text(strip=True)
+            times = cells[1].get_text("\n", strip=True).splitlines()[0]
+            lines.append((head, times))
+        matches = [EXTRA_STOP.fullmatch(f"{head} {times}") for head, times in lines]
+        if any(m is None for m in matches):
+            return None
+        first, middle, last = matches
+        origin = self._resolver.resolve(first.group("port"))
+        turn = self._resolver.resolve(middle.group("port"))
+        end = self._resolver.resolve(last.group("port"))
+        if (
+            origin is None
+            or turn is None
+            or end is None
+            or origin.id != end.id
+            or origin.id == turn.id
+        ):
+            return None
+        outward = [
+            (rid, stops)
+            for rid, stops in self._stops.items()
+            if stops
+            and stops[0].port_id == origin.id
+            and turn.id in [s.port_id for s in stops[1:-1]]
+        ]
+        if len(outward) != 1:
+            return None
+        route_id, _ = outward[0]
+        back = self._return_route(route_id)
+        if back is None:
+            return None
+        first_times, middle_times, last_times = [
+            EXTRA_TIME_PART.findall(m.group("times")) for m in matches
+        ]
+        if (
+            [t[2] for t in first_times] != ["出港"]
+            or [t[2] for t in middle_times] != ["入港", "出港"]
+            or [t[2] for t in last_times] != ["入港"]
+            or any(
+                int(h) > 23 or int(mi) > 59
+                for ts in (first_times, middle_times, last_times)
+                for h, mi, _ in ts
+            )
+        ):
+            return None
+        # 同じ本文の【臨時便】直後の出港行を、表の時刻・港・日付と完全照合する。
+        headings = [
+            h
+            for h in archive.select(".status-detail h4")
+            if h.get_text(strip=True) == "【臨時便】"
+        ]
+        if len(headings) != 1:
+            return None
+        refs = []
+        for sibling in headings[0].next_siblings:
+            if getattr(sibling, "name", None) == "h4":
+                break
+            if getattr(sibling, "name", None) == "p":
+                refs.append(
+                    re.sub(r"\s+", "", sibling.get_text(strip=True)).replace("：", ":")
+                )
+        departure_refs = [
+            re.sub(r"\s+", "", lines[i][0]) + f"{ts[-1][0]}:{ts[-1][1]}発"
+            for i, ts in ((0, first_times), (1, middle_times))
+        ]
+        if refs != departure_refs:
+            return None
+        arr, dep = middle.group("times").split("/")
+        out = self._build_extra_voyage(
+            ship_name,
+            "【臨時便】",
+            self._directions[route_id],
+            [f"{lines[0][0]} {lines[0][1]}", f"{lines[1][0]} {arr}"],
+        )
+        ret = self._build_extra_voyage(
+            ship_name,
+            "【臨時便】",
+            self._directions[back[0]],
+            [f"{lines[1][0]} {dep}", f"{lines[2][0]} {lines[2][1]}"],
+        )
+        if (
+            out is None
+            or ret is None
+            or out.stops[-1].arrival_at > ret.stops[0].departure_at
+        ):
+            return None
+        note = f"{origin.name}→{turn.name}→{origin.name}の折り返し臨時便（{turn.name}より先には寄港しません）"
+        return (
+            replace(out, roundtrip_leg=True, skip_note=note),
+            replace(ret, roundtrip_leg=True, skip_note=note),
+        )
 
     def _extra_direction_from_endpoints(self, lines: list[str]) -> str:
         """船名だけの臨時便見出しは、始発・終点が一意に合う航路だけを使う。"""

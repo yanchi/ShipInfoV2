@@ -207,6 +207,7 @@ class DepartureStatus(Base):
     status_detail = Column(Text, nullable=True)
     scheduled_departure_at = Column(DateTime, nullable=True)
     scheduled_arrival_at = Column(DateTime, nullable=True)
+    actual_arrival_port_id = Column(Integer, ForeignKey("ports.id"), nullable=True)
     operated_by_company_id = Column(
         Integer, ForeignKey("ferry_companies.id"), nullable=True
     )

@@ -28,11 +28,12 @@ class DepartureStatusRepository extends ServiceEntityRepository
         $to = $from->modify(sprintf('+%d days', $days - 1));
 
         return $this->createQueryBuilder('d')
-            ->select('d', 'r', 'fc', 'p', 'ob')
+            ->select('d', 'r', 'fc', 'p', 'ob', 'ap')
             ->join('d.route', 'r')
             ->join('r.ferryCompany', 'fc')
             ->join('d.port', 'p')
             ->leftJoin('d.operatedByCompany', 'ob')
+            ->leftJoin('d.actualArrivalPort', 'ap')
             ->where('d.departureDate BETWEEN :from AND :to')
             ->andWhere('r.active = :active')
             ->andWhere('fc.active = :active')
@@ -91,10 +92,11 @@ class DepartureStatusRepository extends ServiceEntityRepository
 
         /** @var list<DepartureStatus> $rows */
         $rows = $this->createQueryBuilder('d')
-            ->select('d', 'r', 'fc', 'p')
+            ->select('d', 'r', 'fc', 'p', 'ap')
             ->join('d.route', 'r')
             ->join('r.ferryCompany', 'fc')
             ->join('d.port', 'p')
+            ->leftJoin('d.actualArrivalPort', 'ap')
             ->where('d.departureDate BETWEEN :from AND :to')
             ->andWhere('r.active = :active')
             ->andWhere('fc.active = :active')

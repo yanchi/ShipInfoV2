@@ -52,12 +52,26 @@ class PortBoardBuilder
 
         /** @var array<string, list<DepartureStatus>> $grouped */
         $grouped = [];
+
+        /** @var array<string, array<string, array{direction: RouteDirectionEnum, arrival: Port, ports: array<int, Port>}>> $additional */
+        $additional = [];
         foreach ($statuses as $status) {
             $section = $sectionOf[(int) $status->getRoute()?->getId()] ?? null;
             if ($section === null) {
                 continue; // 区切りに入っていない航路（direction が無い・無効など）
             }
-            $key             = $this->key($status->getDepartureDate()->format('Y-m-d'), $section, (int) $status->getPort()->getId());
+            $day       = $status->getDepartureDate()->format('Y-m-d');
+            $port      = $status->getPort();
+            $arrival   = $status->getActualArrivalPort();
+            $direction = $status->getRoute()?->getDirection();
+            if ($arrival !== null && $direction !== null && $section !== $this->sectionKey($direction, $arrival)) {
+                // 定期航路の終点とは異なる臨時便。実際に出る日・港だけ独立した区切りにする。
+                $section                                                   = $this->sectionKey($direction, $arrival) . '-extra';
+                $additional[$day][$section]['direction']                   = $direction;
+                $additional[$day][$section]['arrival']                     = $arrival;
+                $additional[$day][$section]['ports'][(int) $port->getId()] = $port;
+            }
+            $key             = $this->key($day, $section, (int) $port->getId());
             $grouped[$key][] = $status;
         }
 
@@ -73,6 +87,14 @@ class PortBoardBuilder
                     $rows[] = new PortBoardRow($port, $this->entries($grouped[$key] ?? [], $date, $today, $boardingPlaces));
                 }
                 $directions[] = new PortBoardDirection($stops['direction'], $stops['arrivalPort']->getName(), $rows, $section);
+            }
+            foreach ($additional[$date->format('Y-m-d')] ?? [] as $section => $specialStops) {
+                $rows = [];
+                foreach ($specialStops['ports'] as $port) {
+                    $key    = $this->key($date->format('Y-m-d'), $section, (int) $port->getId());
+                    $rows[] = new PortBoardRow($port, $this->entries($grouped[$key], $date, $today, $boardingPlaces));
+                }
+                $directions[] = new PortBoardDirection($specialStops['direction'], $specialStops['arrival']->getName(), $rows, $section);
             }
             $boardDays[] = new PortBoardDay($date, $directions);
         }

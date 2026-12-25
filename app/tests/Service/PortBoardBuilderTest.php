@@ -86,6 +86,29 @@ class PortBoardBuilderTest extends TestCase
         $this->assertFalse($entries[1]->skipsPortsAfter);
     }
 
+    public function testRoundtripExtraUsesActualArrivalSeparateFromRegularRoute(): void
+    {
+        $extra = $this->departure('marue_down', '鹿児島', '2026-10-01', OperationStatusEnum::Extra, '波之上', '2026-10-01 09:00')
+            ->setActualArrivalPort($this->ports['名瀬'])
+            ->setScheduledArrivalAt(new \DateTime('2026-10-01 20:30'));
+        $board = $this->build([
+            $extra,
+            $this->departure('marue_down', '鹿児島', '2026-10-01', OperationStatusEnum::Operating, 'あけぼの', '2026-10-01 18:00'),
+        ]);
+
+        $regular = $this->row($board, 0, RouteDirectionEnum::Down, '鹿児島')->entries;
+        $this->assertCount(1, $regular);
+        $this->assertSame('あけぼの', $regular[0]->shipName);
+        $short = array_values(array_filter($board->days[0]->directions, static fn ($d) => $d->arrivalPortName === '名瀬'));
+        $this->assertCount(1, $short);
+        $this->assertSame('下り（名瀬行き）', $short[0]->label());
+        $this->assertCount(1, $short[0]->rows);
+        $this->assertSame(OperationStatusEnum::Extra, $short[0]->rows[0]->entries[0]->status);
+        $this->assertSame('20:30', $short[0]->rows[0]->entries[0]->arrivalAt->format('H:i'));
+        $this->assertSame('名瀬', $board->days[0]->firstExtraDepartureOf(1, RouteDirectionEnum::Down)->actualArrivalPortName);
+        $this->assertCount(2, $board->days[1]->directions);
+    }
+
     public function testBothNoServiceShowsNoService(): void
     {
         // シナリオ2

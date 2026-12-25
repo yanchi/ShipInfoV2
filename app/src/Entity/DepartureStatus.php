@@ -50,6 +50,11 @@ class DepartureStatus
     #[ORM\Column(type: 'datetime', nullable: true)]
     private ?\DateTimeInterface $scheduledArrivalAt = null;
 
+    /** 告知の実到着港（折り返し臨時便）。null は通常航路の終点。 */
+    #[ORM\ManyToOne(targetEntity: Port::class)]
+    #[ORM\JoinColumn(nullable: true)]
+    private ?Port $actualArrivalPort = null;
+
     #[ORM\ManyToOne(targetEntity: FerryCompany::class)]
     #[ORM\JoinColumn(nullable: true)]
     private ?FerryCompany $operatedByCompany = null;
@@ -189,6 +194,18 @@ class DepartureStatus
     public function setScheduledArrivalAt(?\DateTimeInterface $at): static
     {
         $this->scheduledArrivalAt = $at;
+
+        return $this;
+    }
+
+    public function getActualArrivalPort(): ?Port
+    {
+        return $this->actualArrivalPort;
+    }
+
+    public function setActualArrivalPort(?Port $port): static
+    {
+        $this->actualArrivalPort = $port;
 
         return $this;
     }

@@ -211,6 +211,8 @@ class BaseScraper(ABC):
         ]
         if rec.get("skips_ports_after"):
             payload.append(True)
+        if rec.get("actual_arrival_port_id") is not None:
+            payload.append({"actual_arrival_port_id": rec["actual_arrival_port_id"]})
         return hashlib.sha256(
             json.dumps(payload, ensure_ascii=False).encode()
         ).hexdigest()
@@ -292,6 +294,7 @@ class BaseScraper(ABC):
                 existing.status_detail = rec.get("status_detail")
                 existing.scheduled_departure_at = rec.get("scheduled_departure_at")
                 existing.scheduled_arrival_at = rec.get("scheduled_arrival_at")
+                existing.actual_arrival_port_id = rec.get("actual_arrival_port_id")
                 existing.operated_by_company_id = rec.get("operated_by_company_id")
                 existing.skips_ports_after = bool(rec.get("skips_ports_after"))
                 existing.source_url = rec.get("source_url")
@@ -313,6 +316,7 @@ class BaseScraper(ABC):
                         status_detail=rec.get("status_detail"),
                         scheduled_departure_at=dep_at,
                         scheduled_arrival_at=rec.get("scheduled_arrival_at"),
+                        actual_arrival_port_id=rec.get("actual_arrival_port_id"),
                         operated_by_company_id=rec.get("operated_by_company_id"),
                         skips_ports_after=bool(rec.get("skips_ports_after")),
                         source_url=rec.get("source_url"),
