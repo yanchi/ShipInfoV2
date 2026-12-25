@@ -18,14 +18,14 @@ final class Version20261225000000 extends AbstractMigration
     public function up(Schema $schema): void
     {
         $this->addSql('ALTER TABLE departure_statuses ADD actual_arrival_port_id INT UNSIGNED DEFAULT NULL');
-        $this->addSql('CREATE INDEX IDX_DEPARTURE_ACTUAL_ARRIVAL ON departure_statuses (actual_arrival_port_id)');
-        $this->addSql('ALTER TABLE departure_statuses ADD CONSTRAINT FK_DEPARTURE_ACTUAL_ARRIVAL FOREIGN KEY (actual_arrival_port_id) REFERENCES ports (id)');
+        $this->addSql('CREATE INDEX IDX_F78CBA4CE0AA1BC0 ON departure_statuses (actual_arrival_port_id)');
+        $this->addSql('ALTER TABLE departure_statuses ADD CONSTRAINT FK_F78CBA4CE0AA1BC0 FOREIGN KEY (actual_arrival_port_id) REFERENCES ports (id)');
     }
 
     public function down(Schema $schema): void
     {
-        $this->addSql('ALTER TABLE departure_statuses DROP FOREIGN KEY FK_DEPARTURE_ACTUAL_ARRIVAL');
-        $this->addSql('DROP INDEX IDX_DEPARTURE_ACTUAL_ARRIVAL ON departure_statuses');
+        $this->addSql('ALTER TABLE departure_statuses DROP FOREIGN KEY FK_F78CBA4CE0AA1BC0');
+        $this->addSql('DROP INDEX IDX_F78CBA4CE0AA1BC0 ON departure_statuses');
         $this->addSql('ALTER TABLE departure_statuses DROP actual_arrival_port_id');
     }
 }
