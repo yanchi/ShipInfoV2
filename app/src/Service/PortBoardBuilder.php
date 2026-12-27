@@ -20,8 +20,9 @@ use App\View\PortBoardRow;
  *
  * 1. その (date, 区切り, port) の行を全社分集める（行の航路が区切りの routeIds に入っているもの）
  * 2. no_service 以外（status が null の運航予定を含む）の行を、それぞれ1エントリにする
- * 3. 2 が0件で、他社運航の目印（operatedByCompany）がある no_service 行があれば、その会社のエントリを作る
+ * 3. 他社運航の目印（operatedByCompany）がある no_service 行があり、その会社の便のエントリが 2 に無ければ、その会社のエントリを作る
  *    （今日以前 → 情報なし、明日以降 → 運航予定。運航予定は時刻がまだ無いので timePending を立てる。21-operator-time-note）
+ *    2 に別の会社（奄美海運など）の便があっても作る。同じ区切りに3社が並ぶ名瀬の上りで、目印の会社が消えないように
  * 4. まだ0件で no_service 行があれば「便なし」
  * 5. 行が1件も無ければ「情報なし」
  */
@@ -115,13 +116,14 @@ class PortBoardBuilder
             $statuses,
             static fn (DepartureStatus $s) => $s->getStatus() !== OperationStatusEnum::NoService,
         ));
+        $entries = [];
         if ($services !== []) {
             usort($services, static function (DepartureStatus $a, DepartureStatus $b): int {
                 return [$a->getScheduledDepartureAt()?->format('Y-m-d H:i:s') ?? '9999', $a->getRoute()->getFerryCompany()->getId()]
                     <=> [$b->getScheduledDepartureAt()?->format('Y-m-d H:i:s') ?? '9999', $b->getRoute()->getFerryCompany()->getId()];
             });
 
-            return array_map(static fn (DepartureStatus $s) => new PortBoardEntry(
+            $entries = array_map(static fn (DepartureStatus $s) => new PortBoardEntry(
                 state: $s->getStatus() === null ? DepartureDisplayStateEnum::Scheduled : DepartureDisplayStateEnum::Status,
                 status: $s->getStatus(),
                 companyName: $s->getRoute()->getFerryCompany()->getName(),
@@ -136,22 +138,31 @@ class PortBoardBuilder
             ), $services);
         }
 
-        // ルール3: 他社運航と分かっている
+        // ルール3: 他社運航と分かっていて、その会社の便がまだ無い。
+        // 別の会社の便（2 のエントリ）があっても出す（同じ区切りに奄美海運の便がある名瀬の上りなど）。時刻が無いので最後に並べる
+        $companiesWithService = array_map(
+            static fn (DepartureStatus $s) => (int) $s->getRoute()->getFerryCompany()->getId(),
+            $services,
+        );
         foreach ($statuses as $s) {
             $operator = $s->getOperatedByCompany();
             // 無効にした会社は「〇〇／運航予定」として出さない（トップ・/ports の対象外なので）
-            if ($operator === null || !$operator->isActive()) {
+            if ($operator === null || !$operator->isActive() || \in_array((int) $operator->getId(), $companiesWithService, true)) {
                 continue;
             }
+            $companiesWithService[] = (int) $operator->getId();
 
-            return [new PortBoardEntry(
+            $entries[] = new PortBoardEntry(
                 state: $date <= $today ? DepartureDisplayStateEnum::NoInfo : DepartureDisplayStateEnum::Scheduled,
                 companyName: $operator->getName(),
                 checkedAt: $s->getCheckedAt(),
                 companyId: $operator->getId(),
                 // 運航会社の行がまだ無い（発表は前日ごろ）。推測の時刻は出さず、テンプレートで一言を出す
                 timePending: $date > $today,
-            )];
+            );
+        }
+        if ($entries !== []) {
+            return $entries;
         }
 
         // ルール4: 全社 no_service

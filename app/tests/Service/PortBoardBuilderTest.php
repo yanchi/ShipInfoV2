@@ -192,6 +192,53 @@ class PortBoardBuilderTest extends TestCase
         $this->assertFalse($entries[0]->timePending);
     }
 
+    /**
+     * 名瀬の上りは奄美海運と同じ区切り（鹿児島行き）。奄美海運の便があっても、マリックス運航の目印は消さない
+     * （12/30 の名瀬の上りで、マリックスの行が出なかった）。
+     */
+    public function testOperatedByIsShownBesideOtherCompanyService(): void
+    {
+        $amami = (new FerryCompany())->setName('奄美海運');
+        $this->setId($amami, 3);
+        $amamiUp = (new Route())->setFerryCompany($amami)->setDirection(RouteDirectionEnum::Up);
+        $this->setId($amamiUp, 5);
+        $this->routes['amami_up'] = $amamiUp;
+
+        $board = $this->build([
+            $this->departure('marue_up', '名瀬', '2026-10-03', OperationStatusEnum::NoService, operatedBy: $this->marix),
+            $this->departure('amami_up', '名瀬', '2026-10-03', null, 'フェリーきかい', '2026-10-03 18:20'),
+            // 当日: マリックスの行がまだ無ければ「情報なし」を奄美海運の便と並べる
+            $this->departure('marue_up', '名瀬', '2026-10-01', OperationStatusEnum::NoService, operatedBy: $this->marix),
+            $this->departure('amami_up', '名瀬', '2026-10-01', OperationStatusEnum::Operating, 'フェリーあまみ', '2026-10-01 18:20'),
+            // マリックスの行があれば目印は使わない
+            $this->departure('marue_up', '名瀬', '2026-10-02', OperationStatusEnum::NoService, operatedBy: $this->marix),
+            $this->departure('amami_up', '名瀬', '2026-10-02', null, 'フェリーきかい', '2026-10-02 18:20'),
+            $this->departure('marix_up', '名瀬', '2026-10-02', OperationStatusEnum::Cancelled, 'クイーンコーラルプラス', '2026-10-02 21:20'),
+        ]);
+
+        $entries = $this->row($board, 2, RouteDirectionEnum::Up, '名瀬')->entries;
+        $this->assertSame(['奄美海運', 'マリックスライン'], array_map(static fn (PortBoardEntry $e) => $e->companyName, $entries));
+        $this->assertSame(DepartureDisplayStateEnum::Scheduled, $entries[0]->state);
+        $this->assertFalse($entries[0]->timePending);
+        $this->assertSame(DepartureDisplayStateEnum::Scheduled, $entries[1]->state);
+        $this->assertSame(2, $entries[1]->companyId);
+        $this->assertTrue($entries[1]->timePending);
+        $this->assertNull($entries[1]->departureAt);
+
+        $today = $this->row($board, 0, RouteDirectionEnum::Up, '名瀬')->entries;
+        $this->assertSame(['奄美海運', 'マリックスライン'], array_map(static fn (PortBoardEntry $e) => $e->companyName, $today));
+        $this->assertSame(DepartureDisplayStateEnum::NoInfo, $today[1]->state);
+        $this->assertFalse($today[1]->timePending);
+
+        $withMarix = $this->row($board, 1, RouteDirectionEnum::Up, '名瀬')->entries;
+        $this->assertSame(['フェリーきかい', 'クイーンコーラルプラス'], array_map(static fn (PortBoardEntry $e) => $e->shipName, $withMarix));
+
+        // マリックスの会社ページにも名瀬の行が出る
+        $marixEntries = $this->row($board->forCompany(2), 2, RouteDirectionEnum::Up, '名瀬')->entries;
+        $this->assertCount(1, $marixEntries);
+        $this->assertTrue($marixEntries[0]->timePending);
+    }
+
     public function testNullStatusIsScheduled(): void
     {
         // シナリオ6
