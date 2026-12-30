@@ -414,7 +414,8 @@ class ExtraMixin(MarueState):
             if heading:
                 current = (text, heading.group("direction"), [])
                 blocks.append(current)
-            elif text == f"【{ship_name}臨時便】":
+            elif text in (f"【{ship_name}臨時便】", "【臨時便】"):
+                # 船名だけ・方向も船名も無い見出し（12/30 波之上）。方向は始発港と終点で決める
                 current = (text, "", [])
                 blocks.append(current)
             elif text.startswith(("【", "《")):
@@ -634,12 +635,20 @@ class ExtraMixin(MarueState):
             if (
                 m is None
                 or day is None
-                or WEEKDAYS[day.weekday()] != m.group("weekday")
                 or port is None
                 or order.get(port.id, -1) <= last_order
             ):
                 unreadable(line)
                 return None
+            # 公式の曜日の誤記（12/30 波之上の「12月31日(金)」）。日付を信じて読み、警告だけ出す
+            if WEEKDAYS[day.weekday()] != m.group("weekday"):
+                self._log.warning(
+                    "extra_weekday_mismatch",
+                    ship=ship_name,
+                    heading=heading,
+                    line=line,
+                    expected=WEEKDAYS[day.weekday()],
+                )
             times = {
                 kind: datetime(day.year, day.month, day.day, int(h), int(mi))
                 for h, mi, kind in EXTRA_TIME_PART.findall(m.group("times"))

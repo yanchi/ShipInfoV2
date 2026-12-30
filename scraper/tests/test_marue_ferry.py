@@ -3160,8 +3160,6 @@ def test_extra_voyages_none_without_archive(db_session, marue_with_ports):
 @pytest.mark.parametrize(
     "replacements",
     [
-        # 曜日違い
-        [("10月28日(水)那覇港", "10月28日(木)那覇港")],
         # 航路に無い港
         [("10月28日(水)与論港", "10月28日(水)伊延港")],
         # 順番違い（本部と与論を入れ替え）
@@ -3214,6 +3212,47 @@ def test_unreadable_extra_voyage_is_dropped_with_warning(
     assert len(warnings) == 1
     assert warnings[0]["ship"] == NAMINOUE
     assert "上り" in warnings[0]["heading"]
+
+
+def test_extra_weekday_typo_is_read_by_date_with_warning(db_session, marue_with_ports):
+    """曜日だけ違う行は日付で読む（公式の誤記）。警告は出す。"""
+    company, _ = marue_with_ports
+    _, parsed, logs = parse_extra(
+        db_session,
+        company.id,
+        naminoue_detail(("10月28日(水)那覇港", "10月28日(木)那覇港")),
+    )
+
+    assert parsed.complete is True
+    _, up = parsed.voyages
+    assert stop_times(up)[0] == (None, "10-28 05:00")
+    warnings = [log for log in logs if log["event"] == "extra_weekday_mismatch"]
+    assert len(warnings) == 1
+    assert warnings[0]["expected"] == "水"
+
+
+def test_20261230_plain_extra_heading_with_weekday_typo(db_session, marue_with_ports):
+    """12/30 の波之上：方向・船名なしの段落【臨時便】と「12月31日(金)」（正しくは木）の直行臨時便。"""
+    company, ports = marue_with_ports
+    scraper, parsed, logs = parse_extra(
+        db_session,
+        company.id,
+        read_fixture("marue/ship_detail_naminoue_20261230.html"),
+        now=datetime(2026, 12, 30, 16, 3),
+    )
+
+    assert parsed.complete is True
+    (voyage,) = parsed.voyages
+    assert scraper._directions[voyage.route_id] == "上り"
+    assert [s.port_id for s in voyage.stops] == [ports["那覇"].id, ports["鹿児島"].id]
+    assert stop_times(voyage) == [(None, "12-30 22:00"), ("12-31 17:30", None)]
+    assert voyage.skip_note == (
+        "※本部港、与論港、和泊港、亀徳港、名瀬港には寄港いたしません。"
+    )
+    # 【欠航】の「12月31日(金)上り便」は臨時便ではないので読まない
+    assert [log["event"] for log in logs if log["log_level"] == "warning"] == [
+        "extra_weekday_mismatch"
+    ]
 
 
 @pytest.mark.parametrize("left,right", [("(", ")"), ("（", "）")])
@@ -3846,7 +3885,7 @@ def test_unreadable_extra_voyage_keeps_rows_and_still_writes_the_readable_one(
     company, _ = marue_with_ports
     down, up = routes_of(db_session, company)
     seed_extra_rows(db_session, company)
-    broken = naminoue_detail(("10月28日(水)那覇港", "10月28日(木)那覇港"))
+    broken = naminoue_detail(("10月28日(水)与論港", "10月28日(水)伊延港"))
 
     _, departures, logs = rerun(db_session, company, NOW_1026, naminoue=broken)
 
