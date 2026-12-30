@@ -248,6 +248,45 @@ def test_parse_midway_voyage(scraper):
     assert voyages[0].from_midway
 
 
+def test_parse_heading_status(scraper):
+    """状態を【】の見出しで先に書く形（2026-12-30 の公式ページ）。見出しの状態を後ろの便全部に当てる。"""
+    scraper._valid_date = date(2026, 12, 30)
+    voyages = scraper._parse_voyages(
+        "【欠航】1/1(金)鹿児島発/下り便\u30001/2(土)平土野(徳之島)発/上り便"
+    )
+    assert [(v.departure_date, v.direction, v.status) for v in voyages] == [
+        (date(2027, 1, 1), "下り", OperationStatusEnum.cancelled),
+        (date(2027, 1, 2), "上り", OperationStatusEnum.cancelled),
+    ]
+    assert not any(v.from_midway for v in voyages)
+
+
+def test_parse_heading_skips_extra_section(scraper, capture_logs):
+    """【臨時便】の見出しの中は読まない（定期便に臨時便の状態を当てない）。"""
+    scraper._valid_date = date(2026, 12, 30)
+    voyages = scraper._parse_voyages(
+        "【欠航】12/31(木)鹿児島発/下り便\u30001/1(金)平土野発/上り便\u3000\u3000 \u3000 "
+        "【臨時便】1/2(土)鹿児島(11:00)発(喜界折り返し)\u3000《鹿児島⇒喜界⇒鹿児島》"
+        "1/3(日)鹿児島発/下り便"
+    )
+    assert [(v.departure_date, v.direction, v.status) for v in voyages] == [
+        (date(2026, 12, 31), "下り", OperationStatusEnum.cancelled),
+        (date(2027, 1, 1), "上り", OperationStatusEnum.cancelled),
+    ]
+    assert not any(e["event"] == "voyage_status_missing" for e in capture_logs)
+
+
+def test_parse_status_after_voyage_wins_over_heading(scraper):
+    """便のあとに状態の文があればそちら。無い便だけ見出しの状態。"""
+    voyages = scraper._parse_voyages(
+        "【欠航】11/24(火)鹿児島発/下り便 条件付運航\u300011/25(水)平土野発/上り便"
+    )
+    assert [(v.direction, v.status) for v in voyages] == [
+        ("下り", OperationStatusEnum.delayed),
+        ("上り", OperationStatusEnum.cancelled),
+    ]
+
+
 @pytest.fixture
 def capture_logs():
     import structlog
@@ -359,6 +398,30 @@ def test_future_single_line_with_port(db_session, amami_with_ports):
         assert find(departures, up, ports[name], d25)["status"] == (
             OperationStatusEnum.operating
         )
+
+
+@resp_mock.activate
+def test_heading_status_does_not_cancel_today(db_session, amami_with_ports):
+    """【欠航】の見出しで先の便だけを欠航と書いたとき、抜粋に無い今日の便を欠航にしない。"""
+    company, ports = amami_with_ports
+    down, _ = routes_of(db_session, company)
+    mock_search(SEARCHES)
+    mock_amami(
+        amami_html(
+            **{
+                "フェリーきかい": (
+                    ["欠航"],
+                    "【欠航】11/26(木)鹿児島発/下り便\u300011/27(金)平土野(徳之島)発/上り便",
+                ),
+            }
+        )
+    )
+
+    _, _, departures = run_amami(db_session, company.id)
+
+    assert find(departures, down, ports["鹿児島"], date(2026, 11, 24))["status"] == (
+        OperationStatusEnum.operating
+    )
 
 
 @resp_mock.activate
