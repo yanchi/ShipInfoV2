@@ -919,3 +919,201 @@ def test_reference_separators_without_status_still_warn(scraper, capture_logs):
         == ()
     )
     assert any(e["event"] == "voyage_status_missing" for e in capture_logs)
+
+
+# ---------------------------------------------------------------------------
+# 2026-12-30 年末年始：見出しの【欠航】と【臨時便】がまとまった告知
+# ---------------------------------------------------------------------------
+
+AMAMI_1230 = (
+    "【欠航】12/31(木)鹿児島発/下り便　1/1(金)平土野発/上り便　　　　"
+    "【臨時便】1/2(土)鹿児島(11:00)発(喜界折り返し)　《鹿児島⇒喜界⇒鹿児島》"
+)
+KIKAI_1230 = "【欠航】1/1(金)鹿児島発/下り便　1/2(土)平土野(徳之島)発/上り便"
+NOW_1230 = datetime(2026, 12, 30, 12, 10)
+D1229, D1230, D1231 = "2026年12月29日", "2026年12月30日", "2026年12月31日"
+D0101, D0102, D0103 = "2027年01月01日", "2027年01月02日", "2027年01月03日"
+SEARCHES_1230 = {
+    # きかい：12/29 下り（今日 喜界・名瀬・古仁屋）→ 今日の上り（今の便。欠航ではない）
+    **down_voyage("フェリーきかい", D1229, D1230),
+    **up_voyage("フェリーきかい", D1230, D1231),
+    # あまみ：12/31 下り・1/1 上りは欠航。便検索には定期便として出る
+    **down_voyage("フェリーあまみ", D1231, D0101),
+    **up_voyage("フェリーあまみ", D0101, D0102),
+    # きかい：1/1 下り・1/2 上りは欠航
+    **down_voyage("フェリーきかい", D0101, D0102),
+    **up_voyage("フェリーきかい", D0102, D0103),
+}
+
+
+@pytest.mark.parametrize(
+    ("excerpt", "expected"),
+    [
+        (
+            AMAMI_1230,
+            [(date(2026, 12, 31), "下り"), (date(2027, 1, 1), "上り")],
+        ),
+        (
+            KIKAI_1230,
+            [(date(2027, 1, 1), "下り"), (date(2027, 1, 2), "上り")],
+        ),
+    ],
+)
+def test_20261230_heading_status_before_references(
+    db_session, amami_with_ports, excerpt, expected
+):
+    """【欠航】のように状態が便の参照の前にある。【臨時便】以降は定期便の状態にしない。"""
+    company, _ = amami_with_ports
+    s = AmamiKaiun(db_session, company.id)
+    s._valid_date = date(2026, 12, 30)
+    voyages = s._parse_voyages(excerpt)
+    assert [(v.departure_date, v.direction) for v in voyages] == expected
+    assert all(v.status == OperationStatusEnum.cancelled for v in voyages)
+    assert not any(v.from_midway for v in voyages)
+
+
+def test_heading_status_does_not_override_explicit_status(scraper):
+    """見出しの中でも、便の後ろに状態があればそちらを使う。"""
+    voyages = scraper._parse_voyages(
+        "【運航状況】11/24(火)鹿児島発/下り便 条件付運航　11/25(水)平土野発/上り便 欠航"
+    )
+    assert [(v.direction, v.status) for v in voyages] == [
+        ("下り", OperationStatusEnum.delayed),
+        ("上り", OperationStatusEnum.cancelled),
+    ]
+
+
+def test_extra_only_heading_is_not_regular_voyage(scraper, capture_logs):
+    """【臨時便】だけの告知の参照は定期便の行にしない（臨時便の語で運航にしない）。"""
+    assert (
+        scraper._parse_voyages("【臨時便】11/25(水)鹿児島発/下り便　臨時便運航") == ()
+    )
+
+
+@resp_mock.activate
+def test_20261230_new_year_cancellations_and_turnaround_extra(
+    db_session, amami_with_ports
+):
+    """公式の実例（2026-12-30）：あまみ 12/31 下り・1/1 上り欠航と 1/2 喜界折り返し臨時便、きかい 1/1 下り・1/2 上り欠航。"""
+    from scraper.scrapers.marue_ferry import SEARCH_URL
+
+    company, ports = amami_with_ports
+    down, up = routes_of(db_session, company)
+    # 前の回までに記録した、きかい 12/29 下り（航行中。喜界・名瀬・古仁屋は今日出港済み）
+    for name, day, hour, minute in (
+        ("鹿児島", date(2026, 12, 29), 17, 30),
+        ("喜界", date(2026, 12, 30), 5, 0),
+        ("名瀬", date(2026, 12, 30), 7, 30),
+        ("古仁屋", date(2026, 12, 30), 10, 0),
+    ):
+        db_session.add(
+            DepartureStatus(
+                route_id=down.id,
+                port_id=ports[name].id,
+                departure_date=day,
+                ship_name="フェリーきかい",
+                status=OperationStatusEnum.operating,
+                scheduled_departure_at=datetime.combine(
+                    day, datetime.min.time()
+                ).replace(hour=hour, minute=minute),
+                scheduled_arrival_at=datetime(2026, 12, 30, 12, 20),
+                content_hash="x" * 64,
+                source_url=SEARCH_URL,
+                scraped_at=NOW_1230,
+                checked_at=NOW_1230,
+            )
+        )
+    db_session.commit()
+    mock_search(SEARCHES_1230)
+    resp_mock.add(
+        resp_mock.GET, AMAMI_URL, body=read_fixture("amami/amami_20261230_excerpt.html")
+    )
+    for url, name in (
+        (AMAMI_DETAIL, "amami"),
+        ("https://www.aline-ferry.com/status/route-amami/ferry-kikai/29550/", "kikai"),
+    ):
+        resp_mock.add(
+            resp_mock.GET,
+            url,
+            body=read_fixture(f"amami/ship_detail_{name}_20261230.html"),
+        )
+    scraper = AmamiKaiun(db_session, company.id)
+    with amami_now(NOW_1230):
+        records = scraper.parse(scraper.fetch())
+        departures = scraper.parse_departures()
+        scraper._upsert_departures(departures)
+
+    d30, d31 = date(2026, 12, 30), date(2026, 12, 31)
+    j1, j2 = date(2027, 1, 1), date(2027, 1, 2)
+    regular = [r for r in departures if r["source_url"] != AMAMI_DETAIL]
+
+    def regular_row(route, name, day):
+        return find(regular, route, ports[name], day)
+
+    # 欠航の便は全港 cancelled（始発港と翌日寄港の港）
+    cancelled = [
+        ("フェリーあまみ", down, "鹿児島", d31),
+        *(("フェリーあまみ", down, n, j1) for n in ("喜界", "名瀬", "古仁屋")),
+        *(("フェリーあまみ", up, n, j1) for n in ("平土野", "古仁屋", "名瀬", "喜界")),
+        ("フェリーきかい", down, "鹿児島", j1),
+        *(("フェリーきかい", down, n, j2) for n in ("喜界", "名瀬", "古仁屋")),
+        *(("フェリーきかい", up, n, j2) for n in ("平土野", "古仁屋", "名瀬", "喜界")),
+    ]
+    for ship, route, name, day in cancelled:
+        row = regular_row(route, name, day)
+        assert row["ship_name"] == ship, (route.id, name, day)
+        assert row["status"] == OperationStatusEnum.cancelled, (ship, name, day)
+
+    # 欠航の告知に無いきかいの便（今日着く 12/29 下り・今日出る 12/30 上り）は欠航にしない
+    for name in ("喜界", "名瀬", "古仁屋"):
+        row = regular_row(down, name, d30)
+        assert row["ship_name"] == "フェリーきかい"
+        assert row["status"] == OperationStatusEnum.operating, name
+    for name in ("平土野", "古仁屋", "名瀬", "喜界"):
+        row = regular_row(up, name, d30)
+        assert row["ship_name"] == "フェリーきかい"
+        assert row["status"] is None, name  # 運航予定（次の便）
+    by_route = {r["route_id"]: r for r in records}
+    assert by_route[up.id]["status"] == OperationStatusEnum.operating
+
+    # 1/2 の臨時便：鹿児島 11:00 発（下り、喜界 22:00 着）と喜界 22:20 発（上り、1/3 鹿児島 9:30 着）
+    extra = [r for r in departures if r["source_url"] == AMAMI_DETAIL]
+    assert sorted(
+        (
+            r["route_id"],
+            r["port_id"],
+            r["departure_date"],
+            r["scheduled_departure_at"],
+            r["scheduled_arrival_at"],
+        )
+        for r in extra
+    ) == sorted(
+        [
+            (
+                down.id,
+                ports["鹿児島"].id,
+                j2,
+                datetime(2027, 1, 2, 11, 0),
+                datetime(2027, 1, 2, 22, 0),
+            ),
+            (
+                up.id,
+                ports["喜界"].id,
+                j2,
+                datetime(2027, 1, 2, 22, 20),
+                datetime(2027, 1, 3, 9, 30),
+            ),
+        ]
+    )
+    for r in extra:
+        assert r["ship_name"] == "フェリーあまみ"
+        assert r["status"] == OperationStatusEnum.extra
+        assert r["actual_arrival_port_id"] in (ports["喜界"].id, ports["鹿児島"].id)
+    stored = (
+        db_session.execute(
+            select(DepartureStatus).where(DepartureStatus.source_url == AMAMI_DETAIL)
+        )
+        .scalars()
+        .all()
+    )
+    assert len(stored) == 2

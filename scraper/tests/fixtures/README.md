@@ -10,6 +10,7 @@
 | マルエー 2026-12-20・21：条件付と確定抜港が混在 | `kagoshima_20261220.html` と `ship_detail_akebono_20261220*.html`。翌日便は同じ船・方向・始発日と本文を照合する。 |
 | 奄美海運 2026-11-24：複数便で共通の欠航・港名つき条件付 | `test_departures_match_contract`：別便・別港を誤って欠航にせず、翌日寄港・便なしを区別。 |
 | 奄美海運 2026-12-24：きかい12/25下り・12/26上り共に欠航、あまみ喜界折り返し | `test_20261224_mixed_turnback_and_cancelled_voyages`：両方向の全出港港、翌日寄港、既存行訂正、他船の折り返し・抜港を同時検証。 |
+| 奄美海運 2026-12-30：見出し【欠航】のあまみ12/31下り・1/1上り、きかい1/1下り・1/2上り、あまみ1/2喜界折り返し臨時便 | `test_20261230_new_year_cancellations_and_turnaround_extra`：欠航の便の全港、告知に無い今日のきかいを欠航にしない、臨時便の往路・復路の2行。 |
 | マリックス 2026-12-24：下り経路変更・条件付・3港抜港、同日上り通常 | `test_20261224_actual_route_change_and_normal_upstream`：出港港別・翌日日付・終点到着時刻・別方向。 |
 | マリックス 2026-09-06/07：臨時便、定期便欠航 | `test_run_writes_route_level_and_extra_rows_for_0907` と `test_extra_voyage_does_not_change_regular_voyage_rows`：定期便と臨時便を区別する。 |
 
@@ -29,3 +30,8 @@
 ## 2026-12-25 追加取得
 
 - マルエー https://www.aline-ferry.com/kagoshima/ と https://www.aline-ferry.com/status/route-kagoshima/ferry-naminoue/29900/ ：方向なしの始発港・時刻つき欠航参照、表形式の名瀬折り返し臨時便。25日下り・27日上りの欠航と27日往復の臨時便、他船・非寄港港・既存の誤った行の訂正を検証。
+
+## 2026-12-30 追加取得
+
+- 奄美海運 https://www.aline-ferry.com/amami/ 、https://www.aline-ferry.com/status/route-amami/ferry-amami/29552/ 、https://www.aline-ferry.com/status/route-amami/ferry-kikai/29550/ （12/30 12:20 ごろ）。
+  この環境から公式の HTML を直接取れなかったため、ブラウザで読んだ文面と段落の区切りを、12/24 に保存した同じ作りの HTML に当てはめて作った（文面は公式のまま、タグ・空白は再構成）。

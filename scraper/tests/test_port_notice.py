@@ -4,7 +4,11 @@ import pytest
 from bs4 import BeautifulSoup
 
 from scraper.db.models import Port
-from scraper.utils.port_notice import extract_notice_text, extract_port_notices
+from scraper.utils.port_notice import (
+    detail_body,
+    extract_notice_text,
+    extract_port_notices,
+)
 from scraper.utils.ports import PortResolver
 from tests.conftest import PORTS, read_fixture
 
@@ -366,3 +370,15 @@ def test_conditional_ports_on_detail_page_20261104(resolver):
         "和泊": "conditional",
         "亀徳": "conditional",
     }
+
+
+def test_amami_extra_voyage_section_is_not_read_as_port_notice(resolver):
+    """奄美海運の《臨時便運航》（2026-12-30）の喜界折り返しの時刻は港別情報にしない。欠航の案内は読む。"""
+    html = read_fixture("amami/ship_detail_amami_20261230.html")
+
+    text = detail_body(html)
+
+    assert "海上荒天が予想される為" in text
+    for dropped in ("《臨時便運航》", "喜界折り返し", "22:20発", "9:30着"):
+        assert dropped not in text, dropped
+    assert extract_port_notices(text, resolver) == []

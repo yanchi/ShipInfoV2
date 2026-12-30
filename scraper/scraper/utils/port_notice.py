@@ -92,14 +92,19 @@ def detail_heading(detail_html: str) -> str | None:
 
 
 def detail_body(detail_html: str) -> str | None:
-    """詳細ページの本文（h4 の後〜定型の注意書きの手前。無ければ終わりまで。臨時便の告知は除く）。"""
+    """詳細ページの本文（h4 の後〜定型の注意書きの手前。無ければ終わりまで。臨時便の告知は除く）。
+
+    臨時便の告知は【臨時便…】（マルエー）から次の【…】の手前まで、《臨時便…》（奄美海運 2026-12-30）から
+    次の【…】・《…》の手前まで。
+    """
     soup = BeautifulSoup(detail_html, "lxml")
     archive = soup.select_one("div.status-archive")
     h4 = archive.find("h4") if archive else None
     if h4 is None:
         return None
     texts: list[str] = []
-    in_extra = False  # 【臨時便…】から次の【…】の手前まで読み飛ばす
+    in_extra = False  # 【臨時便…】から次の【…】、《臨時便…》から次の【…】・《…》の手前まで読み飛ばす
+    angle_extra = False
     for el in h4.find_all_next(["p", "li", "h4"]):
         if archive not in el.parents:
             break
@@ -108,6 +113,12 @@ def detail_body(detail_html: str) -> str | None:
             return "\n".join(texts)
         if text.startswith("【"):
             in_extra = text.startswith("【臨時便") or text.endswith("臨時便】")
+            angle_extra = False
+        elif text.startswith("《臨時便"):
+            in_extra = angle_extra = True
+        elif text.startswith("《") and angle_extra:
+            # 《臨時便…》で始めた読み飛ばしだけ、次の《…》で閉じる（【臨時便】の中の《乗船手続き時間》では閉じない）
+            in_extra = angle_extra = False
         if text and not in_extra:
             texts.append(text)
     # 定型の注意書きが無い → status-archive の終わりまでを本文にする（2026-12-19 あけぼのの抜港の案内）

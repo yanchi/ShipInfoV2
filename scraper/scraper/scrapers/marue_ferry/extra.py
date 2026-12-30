@@ -473,6 +473,40 @@ class ExtraMixin(MarueState):
             head = cells[0].get_text(strip=True)
             times = cells[1].get_text("\n", strip=True).splitlines()[0]
             lines.append((head, times))
+        built = self._build_roundtrip_extra(ship_name, "【臨時便】", lines)
+        if built is None:
+            return None
+        # 同じ本文の【臨時便】直後の出港行を、表の時刻・港・日付と完全照合する。
+        headings = [
+            h
+            for h in archive.select(".status-detail h4")
+            if h.get_text(strip=True) == "【臨時便】"
+        ]
+        if len(headings) != 1:
+            return None
+        refs = []
+        for sibling in headings[0].next_siblings:
+            if getattr(sibling, "name", None) == "h4":
+                break
+            if getattr(sibling, "name", None) == "p":
+                refs.append(
+                    re.sub(r"\s+", "", sibling.get_text(strip=True)).replace("：", ":")
+                )
+        departure_refs = []
+        for head, times in lines[:2]:
+            h, mi, _ = EXTRA_TIME_PART.findall(times)[-1]
+            departure_refs.append(re.sub(r"\s+", "", head) + f"{h}:{mi}発")
+        if refs != departure_refs:
+            return None
+        return built
+
+    def _build_roundtrip_extra(
+        self, ship_name: str, heading: str, lines: list[tuple[str, str]]
+    ) -> tuple[ExtraVoyage, ExtraVoyage] | None:
+        """(港の見出し, 時刻) の3行（始発港の出港・折り返し港の入港/出港・始発港の入港）→ 往路と復路の臨時便。
+
+        始発港と終点が同じで、折り返し港がその航路の途中の港のときだけ。読めなければ None。
+        """
         matches = [EXTRA_STOP.fullmatch(f"{head} {times}") for head, times in lines]
         if any(m is None for m in matches):
             return None
@@ -515,38 +549,16 @@ class ExtraMixin(MarueState):
             )
         ):
             return None
-        # 同じ本文の【臨時便】直後の出港行を、表の時刻・港・日付と完全照合する。
-        headings = [
-            h
-            for h in archive.select(".status-detail h4")
-            if h.get_text(strip=True) == "【臨時便】"
-        ]
-        if len(headings) != 1:
-            return None
-        refs = []
-        for sibling in headings[0].next_siblings:
-            if getattr(sibling, "name", None) == "h4":
-                break
-            if getattr(sibling, "name", None) == "p":
-                refs.append(
-                    re.sub(r"\s+", "", sibling.get_text(strip=True)).replace("：", ":")
-                )
-        departure_refs = [
-            re.sub(r"\s+", "", lines[i][0]) + f"{ts[-1][0]}:{ts[-1][1]}発"
-            for i, ts in ((0, first_times), (1, middle_times))
-        ]
-        if refs != departure_refs:
-            return None
         arr, dep = middle.group("times").split("/")
         out = self._build_extra_voyage(
             ship_name,
-            "【臨時便】",
+            heading,
             self._directions[route_id],
             [f"{lines[0][0]} {lines[0][1]}", f"{lines[1][0]} {arr}"],
         )
         ret = self._build_extra_voyage(
             ship_name,
-            "【臨時便】",
+            heading,
             self._directions[back[0]],
             [f"{lines[1][0]} {dep}", f"{lines[2][0]} {lines[2][1]}"],
         )
